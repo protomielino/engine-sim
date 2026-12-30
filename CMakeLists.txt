@@ -1,8 +1,22 @@
 cmake_minimum_required(VERSION 3.10)
 
+# CMake >= 4 removed compatibility with cmake_minimum_required(<3.5), but the
+# pinned GoogleTest copy still declares 2.8.12. Floor the policy version so
+# FetchContent can configure it. A normal variable is inherited by the
+# subdirectories added via FetchContent/add_subdirectory.
+set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
+
+project(engine-sim)
+
+set(CMAKE_CXX_STANDARD 17)
+
 option(DTV "Enable video output" OFF)
 option(PIRANHA_ENABLED "Enable scripting input" ON)
-option(DISCORD_ENABLED "Enable Discord Rich Presence" ON)
+
+# Discord Rich Presence links a prebuilt MSVC static library
+# (dependencies/discord/lib/discord-rpc.lib), so it defaults to on only on
+# Windows. It can still be forced on from the command line.
+option(DISCORD_ENABLED "Enable Discord Rich Presence" ${WIN32})
 
 if (DTV)
     add_compile_definitions(ATG_ENGINE_SIM_VIDEO_CAPTURE)
@@ -19,10 +33,6 @@ endif (DISCORD_ENABLED)
 # Enable group projects in folders
 set_property(GLOBAL PROPERTY USE_FOLDERS ON)
 set_property(GLOBAL PROPERTY PREDEFINED_TARGETS_FOLDER "cmake")
-
-project(engine-sim)
-
-set(CMAKE_CXX_STANDARD 17)
 
 # ========================================================
 # GTEST
