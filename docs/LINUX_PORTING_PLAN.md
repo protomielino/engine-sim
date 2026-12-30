@@ -5,7 +5,8 @@
 > - Data creazione: 2026-12-31
 > - Percorso reale del progetto: `/home/plinio/Documents/projects/engine-sim`
 >   (la vecchia path `~/Desktop/engine-sim` non esiste più; l'ambiente di sessione può ancora riportarla come working directory di default: usare sempre la path nuova)
-> - Stato: **pianificazione approvata, esecuzione Fase 0+1**
+> - Stato: **Fase 0 e Fase 1 completate e committate (2026-12-31); prossima Fase 2**
+> - Build dir di lavoro: `build/` (gitignorata), configurata con i default dopo la Fase 0
 > - Albero: clone fresco di upstream, working tree pulito; nessun lavoro di porting precedente presente in questa copia (verificato: reflog solo clone, nessun branch/stash locale, nessun file `yds_sdl_*` nel disco, cestino vuoto).
 
 ---
@@ -450,21 +451,28 @@ Log delle sonde iniziali (non parte dell'albero): `/tmp/opencode/esim-cfg2/`, `/
 | Data | Fase | Esito | Commit / note |
 |---|---|---|---|
 | 2026-12-31 | Esame iniziale + piano | Completato | Sonde configure/build in `/tmp/opencode`; nessuna modifica all'albero |
-| 2026-12-31 | Piano salvato | In attesa di commit | Questo file |
-| — | Fase 0 | Da fare | — |
-| — | Fase 1a scs | Da fare | — |
-| — | Fase 1b piranha | Da fare | — |
-| — | Fase 2 delta condiviso | Da fare | — |
+| 2026-12-31 | Piano salvato e committato | Completato | padre `132cb25` |
+| 2026-12-31 | Fase 0: CMake 4 + Discord | Completato | padre `2fc8ef6`; configure fresco `cmake -S . -B build` senza flag OK, `DISCORD_ENABLED=OFF` |
+| 2026-12-31 | Fase 1a: scs | Completato | submodule `linux-port` `dbdbb9d` (`__forceinline=inline` PUBLIC + `<cstring>` in matrix.cpp) |
+| 2026-12-31 | Fase 1b: piranha | Completato | submodule `linux-port` `3cbd0343` (specializzazioni template fuori classe, overload `validateData`, `is_absolute`) |
+| 2026-12-31 | Fase 1c: bump padre | Completato | padre `6c8084e`; verificati `libsimple-2d-constraint-solver.a`, `libcsv-io.a`, `libpiranha.a` con GCC 15 |
+| — | Fase 2 delta condiviso | Prossima | — |
 | — | Fase 3 backend SDL/grafica | Da fare | — |
 | — | Fase 4 audio + app | Da fare | — |
 | — | Fase 5 runtime/package | Da fare | — |
 
+Note emerse in Fase 1:
+
+- Oltre a `__forceinline`, GCC 15/libstdc++ più recente richiede include espliciti (`<cstring>` per `memset/memcpy`): prevedere altri include mancanti nelle fasi successive.
+- In Boost 1.90 `path::is_complete()` è stato rimosso: sostituito con `is_absolute()` in piranha; delta-studio non usa `is_complete`.
+- Le specializzazioni template in-class di piranha sono state risolte seguendo l'approccio del fork `sdl-build` (overload non-template per `validateData`); la chiamata esplicita `Base::template validateData<T>(...)` in `ir_value_constant.h` resta e compila; l'unescape delle stringhe avviene in `_validate()`.
+
 ### Checklist rapida
 
-- [ ] Fase 0: configure fresco senza flag
-- [ ] Fase 1: `simple-2d-constraint-solver` compila
-- [ ] Fase 1: `piranha` compila
-- [ ] Fase 1: `csv-io` compila (già verificato in sonda)
+- [x] Fase 0: configure fresco senza flag (`2fc8ef6`)
+- [x] Fase 1: `simple-2d-constraint-solver` compila (`dbdbb9d`)
+- [x] Fase 1: `piranha` compila (`3cbd0343`)
+- [x] Fase 1: `csv-io` compila (verificato in build)
 - [ ] Fase 2: delta condiviso portabile
 - [ ] Fase 3: `delta-core/delta-physics/delta-basic` compilano su Linux
 - [ ] Fase 4: `engine-sim-app` si linka
