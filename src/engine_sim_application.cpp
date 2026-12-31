@@ -718,6 +718,29 @@ void EngineSimApplication::selectEngine(int direction) {
     m_engineSelection = ((m_engineSelection + direction) % count + count) % count;
     const std::string engineRelative = m_engineFiles[m_engineSelection];
 
+    // Prefer the engine's human-readable name ("name: \"...\""); fall back
+    // to the file name without its extension. Never show the full path.
+    std::string displayName =
+        std::filesystem::path(engineRelative).filename().string();
+    if (displayName.size() > 3 &&
+        displayName.compare(displayName.size() - 3, 3, ".mr") == 0) {
+        displayName.resize(displayName.size() - 3);
+    }
+    {
+        std::ifstream engineFile(m_assetPath + "/" + engineRelative);
+        std::string line;
+        while (std::getline(engineFile, line)) {
+            const std::size_t tag = line.find("name:");
+            if (tag == std::string::npos) continue;
+            const std::size_t quoteOpen = line.find('"', tag);
+            if (quoteOpen == std::string::npos) continue;
+            const std::size_t quoteClose = line.find('"', quoteOpen + 1);
+            if (quoteClose == std::string::npos) continue;
+            displayName = line.substr(quoteOpen + 1, quoteClose - quoteOpen - 1);
+            break;
+        }
+    }
+
     // Generate a wrapper inside assets/ so its relative imports
     // ("themes/...", "engines/...") resolve exactly like main.mr's.
     // The tracked main.mr is left untouched.
@@ -736,7 +759,7 @@ void EngineSimApplication::selectEngine(int direction) {
     if (m_infoCluster != nullptr) {
         m_infoCluster->setLogMessage(
             "Engine " + std::to_string(m_engineSelection + 1) + "/" +
-            std::to_string(count) + " - " + engineRelative);
+            std::to_string(count) + " - " + displayName);
     }
 }
 
