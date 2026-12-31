@@ -104,6 +104,24 @@ void EngineSimApplication::initialize(void *instance, ysContextObject::DeviceAPI
 
         confFile.close();
     }
+    else {
+        // No delta.conf: the historical defaults are relative to the current
+        // working directory (run from build/). If they do not resolve, fall
+        // back to the development layout relative to the executable itself
+        // (<root>/build/engine-sim-app -> <root>), so launching the binary by
+        // absolute path from another directory still finds assets/shaders.
+        dbasic::Path projectRoot;
+        modulePath.GetParentPath(&projectRoot);
+
+        if (!dbasic::Path(enginePath.c_str()).Exists()) {
+            enginePath = projectRoot
+                .Append("dependencies/submodules/delta-studio/engines/basic")
+                .ToString();
+        }
+        if (!dbasic::Path(m_assetPath.c_str()).Exists()) {
+            m_assetPath = projectRoot.Append("assets").ToString();
+        }
+    }
 
     m_engine.GetConsole()->SetDefaultFontDirectory(enginePath + "/fonts/");
 
@@ -625,7 +643,8 @@ void EngineSimApplication::loadScript() {
 #ifdef ATG_ENGINE_SIM_PIRANHA_ENABLED
     es_script::Compiler compiler;
     compiler.initialize();
-    const bool compiled = compiler.compile("../assets/main.mr");
+    const std::string mainScriptPath = m_assetPath + "/main.mr";
+    const bool compiled = compiler.compile(mainScriptPath.c_str());
     if (compiled) {
         const es_script::Compiler::Output output = compiler.execute();
         configure(output.applicationSettings);

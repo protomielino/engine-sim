@@ -10,3 +10,6 @@ compile_commands.json
 
 # Blender temporary files
 *.blend1
+
+# Delta error log created in the working directory
+error_log.log
