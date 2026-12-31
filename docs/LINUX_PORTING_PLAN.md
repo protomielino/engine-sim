@@ -5,9 +5,10 @@
 > - Data creazione: 2026-12-31
 > - Percorso reale del progetto: `/home/plinio/Documents/projects/engine-sim`
 >   (la vecchia path `~/Desktop/engine-sim` non esiste più; l'ambiente di sessione può ancora riportarla come working directory di default: usare sempre la path nuova)
-> - Stato: **Fase 0, 1, 2 e 3 completate (2026-12-31); le librerie delta-core/physics/basic compilano su Linux. Prossima Fase 4 (engine core + audio SDL + entry point app).**
+> - Stato: **Fase 0-4 completate (2026-12-31): `engine-sim-app` compila, linka e si avvia su Linux. Resta la Fase 5: verifica visiva/audio interattiva e rifiniture runtime (case-sensitivity asset, percorsi, input).**
 > - Build dir di lavoro: `build/` (gitignorata), configurata con i default dopo la Fase 0
-> - Branch submodule delta-studio: `linux-port` (commit `5731afa`)
+> - Branch submodule: delta-studio `linux-port` (`a28c0ec`), piranha `linux-port` (`9a003c8`), scs `linux-port` (`dbdbb9d`)
+> - Eseguibile: `build/engine-sim-app` (lanciare da `build/` per i path relativi `../assets`, `../es`, `../dependencies/...`)
 > - Albero: clone fresco di upstream, working tree pulito; nessun lavoro di porting precedente presente in questa copia (verificato: reflog solo clone, nessun branch/stash locale, nessun file `yds_sdl_*` nel disco, cestino vuoto).
 
 ---
@@ -458,18 +459,34 @@ Log delle sonde iniziali (non parte dell'albero): `/tmp/opencode/esim-cfg2/`, `/
 | 2026-12-31 | Fase 1b: piranha | Completato | submodule `linux-port` `3cbd0343` (specializzazioni template fuori classe, overload `validateData`, `is_absolute`) |
 | 2026-12-31 | Fase 1c: bump padre | Completato | padre `6c8084e`; verificati `libsimple-2d-constraint-solver.a`, `libcsv-io.a`, `libpiranha.a` con GCC 15 |
 | 2026-12-31 | Fase 2+3: delta-studio | Completato | submodule `linux-port` `5731afa`; `delta-core`, `delta-physics`, `delta-basic` compilano e producono `.a` con GCC 15 |
-| — | Fase 4a: engine-sim core | In corso di analisi | Vedi problemi emersi sotto |
-| — | Fase 4b: audio SDL + main/app | Da fare | — |
-| — | Fase 5 runtime/package | Da fare | — |
+| 2026-12-31 | Fase 4a: engine-sim core | Completato | padre `6dff12c`; `libengine-sim.a` costruita |
+| 2026-12-31 | Fase 4b: scripting + audio + app | Completato | padre `bf967f4`; delta `a28c0ec`, piranha `9a003c8`; `build/engine-sim-app` linkato |
+| 2026-12-31 | Smoke test avvio | Parziale/non visivo | Vedi nota sotto |
+| — | Fase 5 runtime/package | **Prossima** | Verifica interattiva utente + rifiniture |
 
-Problemi engine-sim core emersi compilando il target `engine-sim` (libreria statica), da risolvere in Fase 4a:
+Dettaglio fix Fase 4:
 
-- Include con **backslash** in `src/connecting_rod.cpp:1` e `src/engine.cpp:1` (`..\include\*.h`): sostituire con `/`.
-- `std::abs` non trovato in `src/audio_buffer.cpp:38` → include `<cstdlib>`/`<cmath>`.
-- `fpclassify` non qualificato in `src/synthesizer.cpp:307` → `std::fpclassify` + `<cmath>`.
-- Shadow `Type *Type;` in `include/combustion_chamber.h` (`Piston* Piston`, `Fuel* Fuel`) e `include/cylinder_head.h` (`Valvetrain* Valvetrain`): usare elaborated type (`class Piston *Piston` o qualificare). Cercare altri casi simili negli header engine.
-- `include/gas_system.h:40,41,68,75`: conversione da initializer list a `const GasSystem::Mix&` non accettata da GCC: ispezionare costruttore/aggregato `GasSystem::Mix` (probabile costruttore con parametri di default o riferimento).
-- L'entry point `src/main.cpp` (WinMain/DirectX11) e il backend audio SDL restano il resto della Fase 4.
+- Include con backslash in `connecting_rod.cpp`/`engine.cpp` → `/`.
+- `std::abs` (`<cstdlib>`), `std::fpclassify`.
+- Shadow `Piston* Piston`, `Fuel* Fuel`, `Valvetrain* Valvetrain` → elaborated type `class X *X`.
+- `GasSystem::Mix` usato come default arg `const Mix& = {}`: GCC differisce i default member initializer della struct annidata a dopo la classe contenitore; introdotto `GasSystem::DefaultMix()` (definito nel `.cpp`).
+- `units.h`/`constants.h`: `extern constexpr` → `inline constexpr` (la combinazione `extern` + inizializzatore dà linkage esterno e definizioni multiple in ogni TU; MSVC le folda).
+- Scripting: rimosso `extern` dalle specializzazioni esplicite di template; `static_assert(false)` reso dipendente (`sizeof(Type)==0`); rinominato il parametro template del metodo che ombreggiava quello di classe.
+- `memory_management.h` (piranha): `unsigned __int64` → `uint64_t`/`uintptr_t`.
+- CMake: `__forceinline=inline` globale non-MSVC (lo scripting include header engine/scs senza l'interface define di delta); `engine-sim-script-interpreter` linka `engine-sim` (i `generate()` dei nodi istanziano classi engine), risolvendo l'ordine delle librerie statiche.
+- Audio: backend SDL completo (system/device/buffer/source) + `API::Sdl` + factory + selezione in `DeltaEngine`; `main.cpp` con `main()`/`OpenGL4_0`; wave file neutro anche in `engine_sim_application.cpp`.
+
+Smoke test del 2026-12-31 (macchina con X11 `:0.0`, Mesa/Intel):
+
+- `ldd` senza librerie mancanti.
+- Avviato da `build/` con `SDL_AUDIODRIVER=dummy`: la finestra SDL viene creata con titolo `Engine Sim | AngeTheGreat | v0.1.12a` e dimensione 1920x1080 (confermato da `xwininfo`); il processo reale girava ~75% CPU / 148 MB RSS / stato `R` dopo 2 minuti, quindi il loop sim/render è attivo e non ci sono crash; `build/error_log.log` è rimasto vuoto.
+- **Non** è stata ancora confermata visivamente la correttezza del frame GL né l'audio reale: durante il test l'utente aveva Minecraft a schermo intero in primo piano e la cattura della finestra occlusa ha ripreso lo schermo; l'audio era su driver `dummy`.
+- Comando per la verifica interattiva:
+  ```bash
+  cd /home/plinio/Documents/projects/engine-sim/build
+  ./engine-sim-app                 # audio reale; oppure SDL_AUDIODRIVER=dummy
+  ```
+  Primi controlli: sfondo azzurro e UI/gauge, motore di default caricato senza errori script, tasti 1..5/F1/F2, Spazio (controllo fine), Z/X/C/V/B/N/G/Q/W, rotella mouse; ascoltare il motore e verificare che non ci siano file asset non trovati per differenze di maiuscole/minuscole.
 
 Note emerse in Fase 1:
 
@@ -485,6 +502,7 @@ Note emerse in Fase 1:
 - [x] Fase 1: `csv-io` compila (verificato in build)
 - [x] Fase 2: delta condiviso portabile (`5731afa`)
 - [x] Fase 3: `delta-core/delta-physics/delta-basic` compilano su Linux (`5731afa`)
-- [ ] Fase 4a: la libreria `engine-sim` (core) compila su GCC
-- [ ] Fase 4b: backend audio SDL + `main.cpp`; `engine-sim-app` si linka
-- [ ] Fase 5: l'app si avvia e simula con audio/input
+- [x] Fase 4a: la libreria `engine-sim` (core) compila su GCC (`6dff12c`)
+- [x] Fase 4b: backend audio SDL + `main.cpp`; `engine-sim-app` si linka (`bf967f4`)
+- [~] Fase 5: avvio senza crash confermato (finestra + loop attivo); verifica visiva/audio/input e case-sensitivity **da fare interattivamente**
+- [ ] (Opzionale) packaging tar.gz/AppImage e regole install/delta.conf
