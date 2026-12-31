@@ -5,9 +5,9 @@
 > - Data creazione: 2026-12-31
 > - Percorso reale del progetto: `/home/plinio/Documents/projects/engine-sim`
 >   (la vecchia path `~/Desktop/engine-sim` non esiste più; l'ambiente di sessione può ancora riportarla come working directory di default: usare sempre la path nuova)
-> - Stato: **Fase 0-4 completate (2026-12-31): `engine-sim-app` compila, linka e si avvia su Linux. Resta la Fase 5: verifica visiva/audio interattiva e rifiniture runtime (case-sensitivity asset, percorsi, input).**
+> - Stato: **Fase 0-4 + primo check Fase 5 completati (2026-12-31): l'app si avvia, la finestra è visibile e renderizza la UI del motore di default (Subaru EJ25) a 60 FPS; memoria piatta ~148 MB. Restano verifica audio reale/interazione e rifinitura cosmetica scaling UI 720p.**
 > - Build dir di lavoro: `build/` (gitignorata), configurata con i default dopo la Fase 0
-> - Branch submodule: delta-studio `linux-port` (`a28c0ec`), piranha `linux-port` (`9a003c8`), scs `linux-port` (`dbdbb9d`)
+> - Branch submodule: delta-studio `linux-port` (`b73a565`), piranha `linux-port` (`9a003c8`), scs `linux-port` (`dbdbb9d`)
 > - Eseguibile: `build/engine-sim-app` (lanciare da `build/` per i path relativi `../assets`, `../es`, `../dependencies/...`)
 > - Albero: clone fresco di upstream, working tree pulito; nessun lavoro di porting precedente presente in questa copia (verificato: reflog solo clone, nessun branch/stash locale, nessun file `yds_sdl_*` nel disco, cestino vuoto).
 
@@ -462,7 +462,8 @@ Log delle sonde iniziali (non parte dell'albero): `/tmp/opencode/esim-cfg2/`, `/
 | 2026-12-31 | Fase 4a: engine-sim core | Completato | padre `6dff12c`; `libengine-sim.a` costruita |
 | 2026-12-31 | Fase 4b: scripting + audio + app | Completato | padre `bf967f4`; delta `a28c0ec`, piranha `9a003c8`; `build/engine-sim-app` linkato |
 | 2026-12-31 | Smoke test avvio | Parziale/non visivo | Vedi nota sotto |
-| — | Fase 5 runtime/package | **Prossima** | Verifica interattiva utente + rifiniture |
+| 2026-12-31 | Fix finestra/path/resize + verifica visiva | Completato | delta `b73a565`, padre `c900e98`; screenshot UI EJ25 a 60 FPS, RSS 148 MB |
+| — | Fase 5 residua | **In corso** | Audio reale + input interattivi + eventuale scaling UI 720p + packaging |
 
 Dettaglio fix Fase 4:
 
@@ -476,17 +477,21 @@ Dettaglio fix Fase 4:
 - CMake: `__forceinline=inline` globale non-MSVC (lo scripting include header engine/scs senza l'interface define di delta); `engine-sim-script-interpreter` linka `engine-sim` (i `generate()` dei nodi istanziano classi engine), risolvendo l'ordine delle librerie statiche.
 - Audio: backend SDL completo (system/device/buffer/source) + `API::Sdl` + factory + selezione in `DeltaEngine`; `main.cpp` con `main()`/`OpenGL4_0`; wave file neutro anche in `engine_sim_application.cpp`.
 
-Smoke test del 2026-12-31 (macchina con X11 `:0.0`, Mesa/Intel):
+Smoke test del 2026-12-31 (macchina: i3-12100, 7.5 GB RAM, X11 `:0.0`, Mesa/Intel UHD 730, schermo 1360x768):
 
 - `ldd` senza librerie mancanti.
-- Avviato da `build/` con `SDL_AUDIODRIVER=dummy`: la finestra SDL viene creata con titolo `Engine Sim | AngeTheGreat | v0.1.12a` e dimensione 1920x1080 (confermato da `xwininfo`); il processo reale girava ~75% CPU / 148 MB RSS / stato `R` dopo 2 minuti, quindi il loop sim/render è attivo e non ci sono crash; `build/error_log.log` è rimasto vuoto.
-- **Non** è stata ancora confermata visivamente la correttezza del frame GL né l'audio reale: durante il test l'utente aveva Minecraft a schermo intero in primo piano e la cattura della finestra occlusa ha ripreso lo schermo; l'audio era su driver `dummy`.
+- **Problema finestra invisibile risolto:** il backend SDL creava la finestra con `SDL_WINDOW_HIDDEN` (lo stato base parte Hidden e nessuno chiama `SetState(Visible)`; su Win32 invece la finestra nasce `WS_VISIBLE`). Ora viene mappata e `xwininfo` riporta `Map State: IsViewable`.
+- **Ridimensionamento:** `DeltaEngine::SetWindowSize` è vuoto anche a monte (UI a layout fisso 1920x1080); il WM riduceva la finestra a 1360x744 dopo la creazione e il frame GL restava 1920x1080 venendo tagliato. Il backend SDL ora fa fit aspect-ratio 16:9 nell'area utilizzabile: finestra **1280x720** con tutta la UI visibile. A 720p alcune etichette/gauge fissi risultano leggermente stretti/tagliati nelle celle: è il limite cosmetico del design 1080p, non un bug di porting.
+- **Path:** i default `../assets`, `../es`, `../dependencies/...` sono relativi alla CWD; lanciare `build/engine-sim-app` dalla root cercava `../assets` fuori dal progetto. Ora, se i path relativi non esistono, si usa il layout relativo all'eseguibile (`<root>/build` -> `<root>`); `main.mr` passa da `m_assetPath`.
+- **Risorse:** RSS **piatto ~148 MB**, VmSwap 0, per 14 s di campionamento (sia da `build/` sia dalla root), senza crescita; `error_log.log` vuoto. La crescita di swap segnalata dall'utente non è stata riprodotta: probabile concorrenza di Minecraft (Java, diversi GB heap) sulla macchina da 7.5 GB e/o lancio dalla root con path errati. **Non serve tarare i parametri di simulazione per la memoria** (buffer audio e geometria sono fissi e piccoli).
+- **Conferma visiva:** screenshot X11 del 2026-12-31: UI completa con motore Subaru EJ25 2.5L caricato (script `.mr` + asset + shader GLSL OK), diagramma motore, gauge, FPS 60.0 (vsync attivo).
+- **Ancora da verificare interattivamente:** audio reale PulseAudio (test automatico fatto con `SDL_AUDIODRIVER=dummy`; un breve avvio con driver reale non è crashato), input tastiera/mouse e avviamento motore (tasto di accensione / Z/X/C/V...), eventuale case-sensitivity di asset specifici.
 - Comando per la verifica interattiva:
   ```bash
   cd /home/plinio/Documents/projects/engine-sim/build
   ./engine-sim-app                 # audio reale; oppure SDL_AUDIODRIVER=dummy
   ```
-  Primi controlli: sfondo azzurro e UI/gauge, motore di default caricato senza errori script, tasti 1..5/F1/F2, Spazio (controllo fine), Z/X/C/V/B/N/G/Q/W, rotella mouse; ascoltare il motore e verificare che non ci siano file asset non trovati per differenze di maiuscole/minuscole.
+  Primi controlli: UI/gauge visibili, motore di default caricato, tasti 1..5/F1/F2, Spazio (controllo fine), Z/X/C/V/B/N/G/Q/W, rotella mouse; ascoltare il motore e verificare che non ci siano file asset non trovati per differenze di maiuscole/minuscole.
 
 Note emerse in Fase 1:
 
@@ -504,5 +509,6 @@ Note emerse in Fase 1:
 - [x] Fase 3: `delta-core/delta-physics/delta-basic` compilano su Linux (`5731afa`)
 - [x] Fase 4a: la libreria `engine-sim` (core) compila su GCC (`6dff12c`)
 - [x] Fase 4b: backend audio SDL + `main.cpp`; `engine-sim-app` si linka (`bf967f4`)
-- [~] Fase 5: avvio senza crash confermato (finestra + loop attivo); verifica visiva/audio/input e case-sensitivity **da fare interattivamente**
-- [ ] (Opzionale) packaging tar.gz/AppImage e regole install/delta.conf
+- [x] Fase 5a: finestra visibile, UI renderizzata (EJ25), 60 FPS, memoria stabile (screenshot 2026-12-31)
+- [ ] Fase 5b: verifica interattiva audio reale, tastiera/mouse, avviamento motore, case-sensitivity asset
+- [ ] Fase 5c (opzionale): scaling UI perfetto a 720p; packaging tar.gz/AppImage e regole install/delta.conf
