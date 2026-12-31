@@ -6,6 +6,42 @@
 To get the newest releases of the game, [click here](https://github.com/Engine-Simulator/engine-sim-community-edition).
 ---
 
+> ## 🍴 Unofficial Linux port — fork by [protomielino](https://github.com/protomielino/engine-sim)
+>
+> This is a **community Linux port** of the original [ange-yaghi/engine-sim](https://github.com/ange-yaghi/engine-sim)
+> (the upstream README below still says "Windows only"). It is **not** the official repository.
+>
+> It builds and runs natively on Linux (tested with GCC 15, CMake 4, SDL2, Mesa/Intel):
+> the window/input/audio backends of the bundled `delta-studio` engine were ported to SDL2 + OpenGL.
+> The forked submodules (`delta-studio`, `piranha`, `simple-2d-constraint-solver`) live under the
+> same GitHub account and are wired in `.gitmodules`, so clone with `--recursive`.
+>
+> Added on top of upstream:
+> - **`F4` / `F5`** — integrated engine selector cycling the 20 bundled engines (hot reload, no file editing);
+> - **`P`** — mouse-drive mode: vertical mouse position controls the throttle, **left/right mouse buttons** shift up/down;
+> - `F1`–`F12` key mapping on the SDL backend;
+> - various GCC/CMake/Boost portability fixes.
+>
+> Quick start (Debian/Ubuntu-style dependencies):
+> ```bash
+> git clone --recursive https://github.com/protomielino/engine-sim.git
+> cd engine-sim
+> # sudo apt install build-essential cmake ninja-build libsdl2-dev libsdl2-image-dev \
+> #   libboost-filesystem-dev libopenal-dev flex bison
+> cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+> cmake --build build -j"$(nproc)"
+> cd build && ./engine-sim-app
+> ```
+>
+> Documentation in this fork:
+> - [`docs/LINUX_PORTING_PLAN.md`](docs/LINUX_PORTING_PLAN.md) — full Linux porting plan and status;
+> - [`docs/TORCS_AUDIO_INTEGRATION_PLAN.md`](docs/TORCS_AUDIO_INTEGRATION_PLAN.md) — plan to use the
+>   engine-sim synthesizer as realistic engine audio in TORCS (and later Speed Dreams / similar).
+>
+> The original upstream README follows below.
+
+---
+
 ## What is this?
 
 This is a real-time internal combustion engine simulation **designed specifically to produce engine audio and simulate engine response characteristics.** It is NOT a scientific tool and cannot be expected to provide accurate figures for the purposes of engineering or engine tuning.
