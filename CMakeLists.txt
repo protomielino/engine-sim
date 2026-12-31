@@ -340,3 +340,45 @@ target_link_libraries(engine-sim-test
 
 include(GoogleTest)
 gtest_discover_tests(engine-sim-test)
+
+# =====================================================================
+# Headless engine-sim audio library (external simulators / TORCS bridge)
+# =====================================================================
+
+# Reuse the exact core .cpp list of the interactive engine-sim target.
+# The core simulation/synthesis sources have no delta-studio/SDL/GL dependency.
+get_target_property(_ES_APP_SOURCES engine-sim SOURCES)
+set(ES_AUDIO_CORE_SOURCES "")
+foreach(_es_src IN LISTS _ES_APP_SOURCES)
+    if(_es_src MATCHES "\\.cpp$")
+        list(APPEND ES_AUDIO_CORE_SOURCES "${_es_src}")
+    endif()
+endforeach()
+
+find_package(Threads REQUIRED)
+find_package(Boost REQUIRED COMPONENTS filesystem)
+
+add_library(es-audio STATIC
+    ${ES_AUDIO_CORE_SOURCES}
+    src/es_audio_c.cpp
+)
+
+target_include_directories(es-audio PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/scripting/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/dependencies/submodules
+)
+
+# engine-sim-script-interpreter already wraps scripting/src + piranha + csv-io.
+target_link_libraries(es-audio PUBLIC
+    engine-sim-script-interpreter
+    simple-2d-constraint-solver
+    csv-io
+    piranha
+    Boost::filesystem
+    Threads::Threads
+)
+
+# Offline spike/verification tool (M0/M1): renders a WAV at fixed RPM/throttle.
+add_executable(es-audio-wav-test tools/es_audio_wav_test.cpp)
+target_link_libraries(es-audio-wav-test PRIVATE es-audio)

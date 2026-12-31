@@ -439,6 +439,32 @@ Verificare nel log TORCS (`GfOut("-- grInitSound")` su stdout) la riga di init d
 - [ ] Conferma formato output (mono/stereo, 44.1k) e gestione fine buffer.
 - **Accettazione:** `cmake --build build --target es-audio` produce l'archivio; il dumper genera WAV corretti per 3 motori diversi.
 
+#### Risultati M0/M1 — 2026-12-31 (verificati)
+
+Implementati e funzionanti nel repo engine-sim:
+
+- Nuovo target CMake **`es-audio`** (statica): riusa le sole sorgenti `.cpp` del target `engine-sim` (nessun file app/UI), più `src/es_audio_c.cpp`; linka `engine-sim-script-interpreter`, `simple-2d-constraint-solver`, `csv-io`, `piranha`, `Boost::filesystem`, `Threads::Threads`. **Nessun** link a delta-studio/SDL/GL/OpenAL.
+- API C in `include/es_audio.h` + implementazione `src/es_audio_c.cpp`: `create/update/read_s16/get_simulated_rpm/destroy`.
+- Tool offline `tools/es_audio_wav_test.cpp` → binario `es-audio-wav-test` (scrive WAV mono 16-bit 44.1 kHz).
+- Aggiunto search path opzionale `ES_SCRIPT_PATH` in `scripting/src/compiler.cpp` (utile al bridge TORCS con CWD diversa).
+
+Scoperta di integrazione **obbligatoria**: prima di `startAudioRenderingThread()` vanno caricate le impulse response di scarico con
+`sim->synthesizer().initializeImpulseResponse(int16*, count, volume, exhaustIndex)` (come fa l'app in `loadEngine`). Senza kernel i filtri di convoluzione hanno puntatori nulli e il **thread audio crasha in `ConvolutionFilter::f`**. Le IR usate dagli script sono in **`es/sound-library/**.wav`** (non `assets/sound-library`), mono 16-bit/44.1 kHz; i path restituiti da `ImpulseResponse::getFilename()` sono già relativi alla CWD di build (`../es/sound-library/...`). Il wrapper include un mini lettore WAV PCM16 (mono/stereo→mono) e replica il loop IR dell'app.
+
+Prova oggettiva (Subaru EJ25 flat-4, `../assets/main.mr`, eseguito da `build/`):
+
+- Il dyno RPM-lock è **esatto**: `es_audio_get_simulated_rpm()` restituisce 2000/3500/4000/6000 uguali al target (nota: `Simulator::filteredEngineSpeed()` è **già in RPM**, non applicare `units::toRpm`).
+- L'analisi FFT del WAV mostra il picco di combustione a `rpm/60 × 2` (frequenza di accensione del 4 cilindri 4 tempi): 66.7 / 116.7 / 133.3 / 200.0 Hz per 2000/3500/4000/6000 RPM, rapporto **1.00** con l'atteso, con armoniche a ×2/×3/×4.
+- Il segnale è caldo/saturo (peak 1.0, RMS ~0.25 a 2000 RPM, ~0.5 a 4000-6000): il **gain staging** (volume di uscita / fattore di convoluzione) va tarato in M2 come fa il mixer dell'app; non è un problema di sintesi.
+
+Comando di riproduzione della prova:
+
+```bash
+cd /home/plinio/Documents/projects/engine-sim/build
+cmake --build . --target es-audio-wav-test -j"$(nproc)"
+./es-audio-wav-test ../assets/main.mr /tmp/es_4000.wav 4000 0.6 3
+```
+
 ### M2 — Bridge TORCS PoC (una sola auto, player)
 - [ ] `grESoundBridge` + hook init/refresh/shutdown.
 - [ ] Sorgente OpenAL streaming funzionante.

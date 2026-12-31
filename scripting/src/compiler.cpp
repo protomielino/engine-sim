@@ -1,5 +1,7 @@
 #include "../include/compiler.h"
 
+#include <cstdlib>
+
 es_script::Compiler::Output *es_script::Compiler::s_output = nullptr;
 
 es_script::Compiler::Compiler() {
@@ -25,6 +27,13 @@ void es_script::Compiler::initialize() {
     m_compiler->addSearchPath("../../es/");
     m_compiler->addSearchPath("../es/");
     m_compiler->addSearchPath("es/");
+
+    // Optional extra script library path for headless/external integrations.
+    if (const char *extraPath = std::getenv("ES_SCRIPT_PATH")) {
+        if (extraPath[0] != '\0') {
+            m_compiler->addSearchPath(extraPath);
+        }
+    }
 
     m_rules.initialize();
 }
