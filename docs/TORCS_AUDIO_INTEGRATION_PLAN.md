@@ -1,0 +1,510 @@
+# Piano di integrazione audio engine-sim in TORCS
+
+> Stato: **piano di lavoro, nessuna implementazione TORCS ancora effettuata**
+> Data: 2026-12-31
+> Repository engine-sim: `/home/plinio/Documents/projects/engine-sim` (fork `protomielino`, branch `master`)
+> Repository TORCS locale: `/home/plinio/Documents/projects/torcs-code` (TORCS 1.3.9-test1, sorgente in `torcs/torcs/`, build autotools già configurata e modulo `ssggraph.so` già compilato)
+
+---
+
+## 1. Obiettivo e perimetro
+
+Sostituire/affiancare il suono motore campionato di TORCS con la **sintesi fisica in tempo reale di engine-sim**, pilotata dallo stato della vettura di gioco (giri, acceleratore, marcia, velocità), mantenendo tutti gli altri suoni TORCS (gomme, turbo, crash, strada, cambiata).
+
+Questa prima fase è **solo TORCS**. L'architettura viene però pensata per riusare lo stesso nucleo audio headless in Speed Dreams e nei progetti `cars-sports-racing`, e in futuro come modulo/processo separato.
+
+### Cosa si vuole ottenere (criterio di successo)
+
+- In una gara TORCS, l'auto del giocatore emette il suono engine-sim del motore `.mr` selezionato, con **altezza legata ai giri motore di TORCS** e **timbro/volume legati all'acceleratore e al carico**.
+- L'audio è continuo, senza crackling/underrun, con latenza percepibile accettabile (< ~100 ms).
+- Il suono motore campionato nativo dell'auto giocatore viene **muto**, mentre restano attivi tutti gli altri effetti e i suoni delle altre auto.
+- Se il modulo engine-sim non inizializza, TORCS **riparte col suono originale** senza blocchi.
+
+---
+
+## 2. Fatti verificati sul codice (non supposizioni)
+
+### 2.1 Lato engine-sim
+
+- Il **core di simulazione non dipende da delta-studio/SDL/GL/OpenAL**: nessun file tra `src/{engine,simulator,piston_engine_simulator,synthesizer,audio_buffer,transmission,vehicle,crankshaft,piston,combustion_chamber,exhaust_system,...}.cpp` include header `delta-studio`/`yds_*`/`dbasic`. La dipendenza grafica/finestra/audio-device è solo nel livello **app** (`engine_sim_application.cpp`, `ui_*`, `*_object`, `*_cluster`).
+- Dipendenze reali del core + scripting:
+  - `simple-2d-constraint-solver` (fisica vincoli),
+  - `csv-io`,
+  - `piranha` (compilatore `.mr`, generato con flex/bison),
+  - **Boost.Filesystem** usato da piranha,
+  - pthread (thread audio del synthesizer).
+- Costruzione del motore simulato (già usata dall'app, da replicare nell'API headless):
+  - `Engine::createSimulator(Vehicle*, Transmission*)` (`src/engine.cpp:386`):
+    ```cpp
+    auto *sim = new PistonEngineSimulator;
+    Simulator::Parameters p;                 // SystemType = NsvOptimized
+    sim->initialize(p);
+    sim->loadSimulation(engine, vehicle, transmission);
+    sim->setFluidSimulationSteps(8);
+    ```
+  - Il compilatore script è `es_script::Compiler` (`scripting/include/compiler.h`): `initialize()`, `compile(const piranha::IrPath&)`, `execute()` che restituisce `Output{ engine, vehicle, transmission, simulatorParameters, applicationSettings, functions }`.
+  - Il percorso script di default è `assets/main.mr`; gli import `engine_sim.mr` sono risolti tramite i search path `../../es/`, `../es/`, `es/` (vedi `scripting/src/compiler.cpp`). I motori sono in `assets/engines/**.mr`; la libreria script è in `es/`; le impulse response e i sample in `assets/sound-library/`.
+- Flusso audio:
+  - `Simulator::readAudioOutput(int samples, int16_t *target)` → `Synthesizer::readAudioOutput` (`src/simulator.cpp:159`, `src/synthesizer.cpp:141`): legge da un buffer circolare interno con mutex; se mancano dati, pad di zeri.
+  - Il `Synthesizer` ha un **proprio thread** (`startAudioRenderingThread()`, `src/synthesizer.cpp:107`) che consuma i blocchi di input prodotti dalla fisica e rende a 44.1 kHz. Parametri in `Simulator::initializeSynthesizer()` (`src/simulator.cpp:204`): `audioSampleRate = 44100`, buffer 44100, `inputChannelCount = exhaustSystemCount`, `inputSampleRate = simulationFrequency`.
+  - L'app tratta l'uscita come **mono int16 a 44.1 kHz** (`params.m_channelCount = 1`, `m_audioBuffer.initialize(44100,44100)`, `readAudioOutput` in `int16_t`). Da confermare in M1 se il synthesizer espone anche stereo; in caso si duplica il canale.
+- **Aggancio dei giri esterni (chiave del piano)**: il `Dynamometer` (`include/dynamometer.h`, `src/dynamometer.cpp`) è un vincolo di velocità sull'albero:
+  - campi: `bool m_enabled`, `bool m_hold`, `double m_rotationSpeed` (rad/s).
+  - `src/dynamometer.cpp:40-47`: con `m_hold && m_enabled` imposta `v_bias[0] = m_rotationSpeed` e limiti di coppia `±m_maxTorque`: si comporta quindi come un **servo di velocità** che forza i giri motore.
+  - L'app pilota già questo meccanismo con `m_simulator->m_dyno.m_hold`, `m_dynoSpeed` (rad/s, convertito con `units::rpm(...)`) e `m_simulator->m_dyno.m_rotationSpeed = m_dynoSpeed` (vedi `processEngineInput()` in `src/engine_sim_application.cpp`, blocco tasto `G` e riga ~878).
+- Acceleratore: `Engine::setSpeedControl(double s)` (`src/engine.cpp:139`) → `m_throttle->setSpeedControl(s)`. L'app applica uno smoothing `m_speedSetting = target*0.5 + prev*0.5` prima di chiamarlo.
+- Accensione: `engine->getIgnitionModule()->m_enabled = true`. Lo starter è un motore ausiliario (`StarterMotor`); per un motore TORCS già avviato non serve.
+- Licenza engine-sim: **MIT** (testo in `LICENSE`). Le dipendenze hanno licenze proprie (verificare piranha/scs/csv-io alla distribuzione); TORCS è GPL-2.0-or-later. La combinazione è compatibile (MIT → GPL), il lavoro combinato distribuito come GPL.
+
+### 2.2 Lato TORCS (checkout `torcs-code`)
+
+- Il suono **vive nel modulo grafico `ssggraph`**, non in un modulo separato:
+  - `torcs/torcs/src/modules/graphic/ssggraph/grsound.{h,cpp}`: init/shutdown/refresh globali.
+  - `.../ssggraph/CarSoundData.{h,cpp}`: stato e calcolo suoni per ogni auto (`calculateEngineSound`, `calculateTyreSound`, ...).
+  - `.../ssggraph/TorcsSound.{h,cpp}`, `QSoundChar.h`: astrazione sorgente audio.
+  - `.../ssggraph/SoundInterface.{h,cpp}` + backend `OpenalSoundInterface.cpp` / `PlibSoundInterface.cpp`.
+- Hook esatti (al momento della stesura):
+  - `grmain.cpp:406` → `grInitSound(s, s->_ncars)` in init grafica.
+  - `grmain.cpp:326` → `grRefreshSound(s, grScreens[0]->getCurCamera())` nel frame grafico.
+  - `grmain.cpp:419` → `grShutdownSound(grNbCars)` in chiusura.
+  - `grsound.cpp`:
+    - `grInitSound` (~riga 38): legge `config/sound.xml`, crea `new OpenalSoundInterface(44100, 32)` (o PLIB), `setGlobalGain`, e per ogni auto crea `CarSoundData` + il `TorcsSound` motore con il sample WAV e `rpm_scale`.
+    - `grRefreshSound` (~riga 199): throttle a **100 Hz** (`UPDATE_DT = 0.01`), itera `s->cars[i]`, chiama `car_sound_data[car->index]->setListenerPosition(...)` e `->update(car)`, poi `sound_interface->update(car_sound_data, n, ...)`.
+- Campi auto disponibili (`src/interfaces/car.h`, macro che espandono in `tCarElt`):
+  - `car->_enginerpm` (giri/minuto, `tdble`), `car->_enginerpmRedLine`, `car->_enginerpmMax`, `car->_enginerpmMaxTq`.
+  - `car->ctrl.accelCmd` (0..1 acceleratore; `car.h:377`).
+  - `car->_gear` (marcia attuale), `car->_gearRatio[car->_gear + car->_gearOffset]`, `car->_gearOffset`, `car->_gearNb`.
+  - `car->_speed_x` (m/s), `car->_fuel`, `car->_state` (es. `RM_CAR_STATE_NO_SIMU`).
+  - Esempio di pitch motore nativo in `CarSoundData.cpp:137`: `mpitch = base_frequency * car->_enginerpm / 600.0`.
+  - Smoothing acceleratore già presente in `CarSoundData.cpp:169`: `smooth_accel = smooth_accel*0.5 + 0.5*(accelCmd*0.99 + 0.01)`.
+- Backend audio: **OpenAL** presente e già inizializzato a 44.1 kHz (`OpenalSoundInterface.cpp:31` apre device e crea context); `libopenal.so` installata. I sorgenti OpenAL sono creati dal backend; il context è corrente sul thread principale (init e refresh avvengono entrambi nel thread grafico/principale).
+- Build/deploy TORCS:
+  - Autotools ricorsivo (`configure`, `Makefile` già generati in `torcs/torcs/`).
+  - `ssggraph` è un modulo condiviso: artefatto `.../ssggraph/ssggraph.so`, con copie in `torcs/torcs/export/modules/graphic/ssggraph.so` e **`/home/plinio/Documents/projects/torcs-code/lib/torcs/modules/graphic/ssggraph.so`** (albero installato usato da `bin/torcs`, datato 29 dic).
+  - Binario: `/home/plinio/Documents/projects/torcs-code/bin/torcs`; dati in `share/games/torcs/` (es. `share/games/torcs/config/sound.xml`, `share/games/torcs/data/sound/*.wav`).
+  - Loop di sviluppo: ricostruire `ssggraph.so` e copiarlo nel modulo installato `lib/torcs/modules/graphic/`, poi rilanciare `bin/torcs`.
+
+---
+
+## 3. Architettura di riferimento
+
+```
+┌──────────────────────────── TORCS (processo unico) ───────────────────────────┐
+│                                                                                │
+│  grmain.cpp (frame)                                                            │
+│     └─ grRefreshSound(s, camera)            [100 Hz]                          │
+│           ├─ CarSoundData::update(car)      (suoni nativi: gomme/turbo/...)    │
+│           ├─ ESBridge::update(car)  ──┐  NUOVO                                │
+│           │     rpm/accel/gear/speed  │                                        │
+│           │                           ▼                                        │
+│           │              ┌──────────────────────────────┐                      │
+│           │              │  es_audio C API (libesaudio) │                      │
+│           │              │  ┌────────────────────────┐  │                      │
+│           │              │  │ EngineSimAudioEngine   │  │  (C++ interno)       │
+│           │              │  │  - PistonEngineSimulator│  │                      │
+│           │              │  │  - Synthesizer (thread) │  │                      │
+│           │              │  │  - dyno RPM-lock        │  │                      │
+│           │              │  │  - ring PCM 44.1k mono  │  │                      │
+│           │              │  └───────────┬────────────┘  │                      │
+│           │              └──────────────┼──────────────┘                      │
+│           │                             │ int16 mono 44.1k                     │
+│           │                             ▼                                       │
+│           │              ┌──────────────────────────────┐                      │
+│           └─────────────▶│ OpenAL streaming source NUOVO │ (buffer ring)        │
+│                          │  nel context OpenAL di TORCS │                      │
+│                          └──────────────────────────────┘                      │
+│  grInitSound: crea ESBridge + source; silenzia il solo engine sample del player│
+│  grShutdownSound: distrugge bridge/source e l'engine headless                 │
+└────────────────────────────────────────────────────────────────────────────────┘
+```
+
+### Perché un bridge e non la sostituzione diretta del sample
+
+Il motore audio nativo di TORCS è **sample-based**: un loop WAV + pitch/volume (`TorcsSound`/`QSoundChar`). engine-sim invece **sintetizza** il audio dalla fisica del motore e produce uno stream PCM. Il modo più pulito è aggiungere una **sorgente OpenAL in streaming** dedicata al PCM engine-sim, e **muto** il sample motore dell'auto giocatore, lasciando intatto il resto della catena audio.
+
+### Perché il RPM-lock col dyno (decisione architetturale chiave)
+
+Il sintetizzatore di engine-sim non accetta "RPM esterni" come parametro: legge lo stato fisico di cilindri, camere, valvole e scarichi prodotto da `PistonEngineSimulator`. Per fargli emettere l'altezza corretta del motore di gioco senza far evolvere liberamente la fisica engine-sim (che produrrebbe giri diversi da TORCS), si usa il **Dynamometer in modalità hold** come servo di velocità:
+
+- si forza `m_dyno.m_enabled = true`, `m_dyno.m_hold = true`,
+- si scrive `m_dyno.m_rotationSpeed = rpm_torcs * (2π/60)` (rad/s),
+- si passa l'acceleratore TORCS a `setSpeedControl(accelCmd)` (con smoothing),
+- si fa stepare la simulazione per il `dt` reale.
+
+Il dyno vincola l'albero alla velocità richiesta mentre l'acceleratore modifica combustione, pressione di scarico, timbro e volume. È esattamente la funzione "RPM hold" già usata nell'app engine-sim per i banchi a RPM fissato.
+
+**Scelta v1 (minore accoppiamento):** trasmissione engine-sim lasciata in **folle** (default dello script) e marcia TORCS **non** usata per la fisica; il suono motore dipende da RPM + acceleratore + carico. La marcia TORCS resta disponibile per effetti futuri (gear-shift, carico). Questo evita conflitti tra vincolo dyno, cambio e velocità ruota. In v2 si valuta di passare anche marcia/frizione/velocità per affinare carico e transitori.
+
+---
+
+## 4. Mappatura dati TORCS → engine-sim
+
+| Dato TORCS (`tCarElt`) | Uso nel bridge engine-sim | Note |
+|---|---|---|
+| `car->_enginerpm` (RPM) | Target dyno: `m_dyno.m_rotationSpeed = rpm * 2π/60` | Aggancia altezza/firing frequency |
+| `car->ctrl.accelCmd` (0..1) | `Engine::setSpeedControl(accel)` con smoothing 0.5 come app | Timbro/volume/risposta |
+| `car->_enginerpmRedLine` | Clamp/diagnostica; eventuale curva di carico | Non inviato al synth |
+| `car->_gear`, `car->_gearOffset` | v2: `Transmission::changeGear(...)`; v1 ignorato (folle) | Indici marcia diversi tra i due modelli |
+| `car->_gearRatio[gear+offset]` | v2: stimare carico/coppia | Già usato dal pitch nativo |
+| `car->_speed_x` (m/s) | v2: carico veicolo / velocità | In v1 non serve |
+| `car->_fuel` | Opzionale: spegnimento a fine benzina | Non necessario al PoC |
+| Stato motore/`RM_CAR_STATE_NO_SIMU` | Se la macchina è distrutta/ferma: azzerare throttle e/o mute | Evita audio "fantasma" in replay/reset |
+| Eventi cambio marcia | Suono gear-change nativo già presente; non duplicare in engine-sim | — |
+
+**Identificazione auto giocatore:** in gara singola è tipicamente l'auto della camera corrente. In `grRefreshSound` si ha `cGrCamera *camera`; la camera è aggiornata con la `tCarElt*` del giocatore (`cGrCamera::update(tCarElt*, tSituation*)`, `grcam.h:75`). In implementazione:
+1. si ricava l'auto dalla camera (campo/metodo `getCar()` o simile in `grcam.h`; da confermare), oppure
+2. si usa il driver umano (`car->_driverType` / flag human in `tSituation`; `tSituation.nbPlayers` in `raceman.h:88`), con fallback all'indice `0` per gara singola.
+
+Per il PoC è accettabile usare `s->cars[0]` se la camera non espone l'auto; va verificato con una gara di prova.
+
+---
+
+## 5. Componente A — libreria headless `es-audio`
+
+### 5.1 Nuovo target CMake (nel repo engine-sim)
+
+Obiettivo: produrre **`libesaudio.a`** (statica) + header pubblico `include/es_audio.h`, **senza** delta-studio/SDL/GL/OpenAL.
+
+Refactor minimo del CMake esistente:
+
+1. Estrarre l'elenco sorgenti del core (attualmente inline nel target `engine-sim`, `CMakeLists.txt` ~righe 49-89) in una variabile `set(ES_CORE_SOURCES ...)` riusabile.
+2. `engine-sim` (target app-core esistente) continua a usare `ES_CORE_SOURCES` + `engine-sim-script-interpreter` + `delta-basic` (invariato).
+3. Nuovo target:
+   ```cmake
+   add_library(es-audio STATIC
+       ${ES_CORE_SOURCES}
+       src/es_audio_c.cpp            # wrapper extern "C"
+   )
+   target_link_libraries(es-audio PUBLIC
+       engine-sim-script-interpreter # scripting/src + piranha + csv-io
+       simple-2d-constraint-solver
+       Boost::filesystem
+       Threads::Threads
+   )
+   target_include_directories(es-audio PUBLIC include scripting/include)
+   # NON linkare delta-basic, SDL2, OpenGL, OpenAL
+   ```
+   - `engine-sim-script-interpreter` linka già `csv-io` + `piranha` (vedi CMake). Se trascina dipendenze indesiderate, in alternativa includere direttamente `scripting/src/*.cpp` in `es-audio`.
+   - Le dipendenze `piranha`/`scs`/`csv-io` sono target CMake già presenti come submodule.
+4. Verificare in M1 che nessun simbolo delta resti insoluto: `nm -C libesaudio.a | grep -i "yds\|dbasic"` non deve mostrare riferimenti non definiti (o il link della test unitaria deve riuscire senza `-ldelta`).
+
+### 5.2 Header C pubblico (`include/es_audio.h`)
+
+```c
+#pragma once
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct es_audio_engine es_audio_engine;
+
+typedef struct {
+    int sample_rate;        /* 44100; 0 => 44100 */
+    int channels;           /* 1 (output mono del synth); 0 => 1 */
+    const char *data_dir;   /* root con es/ e assets/; NULL => ES_DATA_DIR o path relativi */
+    const char *main_script;/* path .mr wrapper/main; NULL => <data_dir>/assets/main.mr */
+} es_audio_config;
+
+/* Ritorna NULL in caso di errore; stampa dettagli su stderr. */
+es_audio_engine *es_audio_create(const es_audio_config *cfg);
+void             es_audio_destroy(es_audio_engine *e);
+
+/* Stato di gioco, chiamato ~100 Hz (o a ogni frame audio/grafico).
+   dt secondi trascorsi dall'ultimo update. */
+void es_audio_update(es_audio_engine *e, double dt,
+                     double rpm,            /* giri/min TORCS */
+                     double throttle01,     /* 0..1 acceleratore */
+                     int    gear,           /* marcia (v2; v1 ignorata) */
+                     double clutch01,       /* 0..1 (v2) */
+                     double speed_ms,       /* m/s (v2) */
+                     int    ignition_on);
+
+/* Consuma fino a max_frames campioni mono S16; ritorna i frame scritti.
+   Se il buffer interno è vuoto scrive zeri (mai bloccare il callback AL). */
+int es_audio_read_s16(es_audio_engine *e, int16_t *out, int max_frames);
+
+/* Versione float [-1,1], se utile al mixer. */
+int es_audio_read_f32(es_audio_engine *e, float *out, int max_frames);
+
+/* Cambia motore a runtime (ricarica script); 0 = ok. */
+int es_audio_load_engine(es_audio_engine *e, const char *main_script);
+
+#ifdef __cplusplus
+}
+#endif
+```
+
+### 5.3 Implementazione interna (`src/es_audio_c.cpp`)
+
+- `struct es_audio_engine { es_script::Compiler compiler; Simulator* sim; Engine* engine; ... double smoothedThrottle; std::string dataDir; };`
+- `create`:
+  1. risolve `data_dir` (parametro → env `ES_DATA_DIR` → path relativo `../` rispetto alla libreria/eseguibile → `./`);
+  2. aggiunge i search path script `es/`, `../es/`, `<data_dir>/es` (replica `Compiler` + `addSearchPath`, vedi `scripting/src/compiler.cpp:25-27`);
+  3. compila `main_script` (default `<data_dir>/assets/main.mr`, oppure un wrapper generato come fa il selettore F4/F5);
+  4. `execute()` → `engine/vehicle/transmission`;
+  5. `engine->createSimulator(vehicle, transmission)` (sequenza §2.1);
+  6. `sim->startAudioRenderingThread()` (come l'app a fine `loadEngine`);
+  7. abilita dyno hold: `sim->m_dyno.m_enabled = true; sim->m_dyno.m_hold = true;` e accensione `engine->getIgnitionModule()->m_enabled = true`.
+- `update(dt, rpm, thr, gear, clutch, speed, ign)`:
+  - `sim->m_dyno.m_rotationSpeed = rpm * M_PI / 30.0;`
+  - smoothing throttle (0.5 come app) → `engine->setSpeedControl(smoothed)`;
+  - accensione da `ignition_on`;
+  - replica il ciclo frame dell'app:
+    ```cpp
+    sim->startFrame(dt);
+    while (sim->simulateStep()) { /* i sample/filtri interni */ }
+    sim->endFrame();
+    ```
+    (verificare il contratto di `startFrame`/`simulateStep`: l'app chiama `startFrame(1/avgFramerate)` e poi itera `simulateStep()` fino a false; usare lo stesso pattern con `dt` reale clampato a [1/200, 1/30] come in `process()`).
+- `read_s16`: `sim->readAudioOutput(max_frames, out)`; se il synth è stereo, downmix/duplica in M1.
+- `destroy`: `sim->endAudioRenderingThread()` (o `destroy()`), `delete sim/engine/...` seguendo `EngineSimApplication::destroyObjects()`/`loadEngine` (ordine di distruzione: simulator → vehicle → transmission → engine).
+
+### 5.4 Asset runtime da distribuire
+
+Il motore script e le risorse audio sono file esterni:
+
+```
+<ES_DATA_DIR>/
+  es/                         # libreria piranha (engine_sim.mr, objects, types, ...)
+  assets/
+    main.mr                   # oppure wrapper motore
+    engines/**.mr             # i 20 motori + dipendenze radial.mr
+    themes/default.mr
+    part-library/**
+    sound-library/**          # impulse response e sample usati dai motori
+```
+
+Per il PoC in TORCS si può puntare `ES_DATA_DIR` direttamente alla root del clone engine-sim (`/home/plinio/Documents/projects/engine-sim`), evitando di copiare asset. In packaging si copia il sottoinsieme necessario (M3).
+
+---
+
+## 6. Componente B — bridge TORCS in `ssggraph`
+
+### 6.1 Nuovi file
+
+- `torcs/torcs/src/modules/graphic/ssggraph/grESoundBridge.h`
+- `torcs/torcs/src/modules/graphic/ssggraph/grESoundBridge.cpp`
+
+Il bridge possiede:
+
+```cpp
+class grESoundBridge {
+public:
+    static grESoundBridge* instance();
+    bool init(int sampleRate, const char* dataDir, const char* engineScript);
+    void update(tCarElt* playerCar, double dt);   // chiamato da grRefreshSound
+    void shutdown();
+private:
+    es_audio_engine* m_es = nullptr;
+    ALuint m_source = 0;
+    static constexpr int BUF_COUNT = 8;
+    static constexpr int BUF_FRAMES = 1024;        // ~23 ms a 44.1k mono
+    ALuint m_buffers[BUF_COUNT]{};
+    int16_t m_pcm[BUF_FRAMES];
+    void refill();
+};
+```
+
+### 6.2 Integrazione negli hook esistenti
+
+- **`grInitSound`** (`grsound.cpp`): dopo la creazione di `sound_interface` (OpenAL) e del pool sorgenti, leggi la configurazione (§6.4) e, se abilitato, `grESoundBridge::instance()->init(44100, dataDir, engineScript)`. In caso di fallimento logga e continua col suono nativo.
+- **`grRefreshSound`**: nel ciclo auto, dopo `car_sound_data[car->index]->update(car)` (o dopo il loop, prima di `sound_interface->update`), individua l'auto giocatore e chiama `grESoundBridge::instance()->update(playerCar, UPDATE_DT)`; quindi applica il **mute** del solo engine sound nativo di quell'auto (§6.3).
+- **`grShutdownSound`**: `grESoundBridge::instance()->shutdown()` prima di `delete sound_interface` (così il source OpenAL viene distrutto prima del context).
+
+### 6.3 Mute del motore campionato nativo
+
+Il path nativo calcola `CarSoundData::eng_pri` (volume/pitch) e lo applica al `TorcsSound* engine_sound` in `SoundInterface::update`. Opzione minima e robusta:
+
+- aggiungere a `CarSoundData` un flag `bool externalEngineAudio = false;`;
+- in `CarSoundData::calculateEngineSound()` (o in `update()` dopo la calculate), se il flag è true, azzerare il volume del ramo motore (`eng_pri.volume = 0.0f` e/o `engine_sound->setVolume(0.0f)`; confermare il nome esatto del campo volume in `QSoundChar.h`/`SoundPri` durante l'implementazione);
+- impostare il flag sulla sola auto giocatore quando il bridge è attivo.
+
+In alternativa, dopo `car_sound_data[i]->update(car)` e prima di `sound_interface->update(...)`, chiamare `car_sound_data[player]->getEngineSound()->setVolume(0.0f)`; verificare che `SoundInterface::update` non riapplichi un volume non nullo da `eng_pri`. La via del flag è più sicura.
+
+### 6.4 Sorgente OpenAL streaming
+
+- Usa il context OpenAL **già creato** da `OpenalSoundInterface` (stesso thread principale: init e refresh sono nel thread grafico). Non creare un secondo device/context.
+- Crea `alGenSources(1, &src)` e `alGenBuffers(BUF_COUNT, ...)` con formato `AL_FORMAT_MONO16`, frequenza 44100.
+- `refill()`:
+  1. `alGetSourcei(src, AL_BUFFERS_PROCESSED, &n)`; per ogni buffer processato: unqueue, `es_audio_read_s16(es, pcm, BUF_FRAMES)` (pad di zeri interno), `alBufferData(buf, MONO16, pcm, frames*2, 44100)`, ri-queue.
+  2. Se la sorgente è `AL_STOPPED` (underrun), `alSourcePlay`.
+  3. Al primo avvio, riempi e accoda tutti i buffer, poi play.
+- Posizione: per l'auto giocatore il suono è "in abitacolo": sorgente **relativa** (`AL_SOURCE_RELATIVE, AL_TRUE`), posizione `(0,0,0)`, gain = volume sound.xml. L'attenuazione distanziale non serve (la camera è nell'auto). Per altre auto non si usa il bridge in v1.
+- Il refill può avvenire dentro `update()` a 100 Hz (ogni chiamata consuma ~10 ms di audio; i buffer da 23 ms e 8 buffer danno ~180 ms di riserva, sufficienti).
+
+### 6.5 Configurazione e fallback
+
+- In `share/games/torcs/config/sound.xml`, sezione sound (stessa lettura `GfParm` di `grInitSound`), aggiungere:
+  ```xml
+  <section name="sound">
+    ...
+    <attstr name="engine-sim enabled" val="yes"/>
+    <attstr name="engine-sim data dir" val="/home/plinio/Documents/projects/engine-sim"/>
+    <attstr name="engine-sim engine" val="assets/main.mr"/>
+  </section>
+  ```
+  (nomi chiave definiti con le costanti in `sound_defines.h` o letterali, in stile TORCS).
+- Override/emergenza via ambiente:
+  - `TORCS_ES_AUDIO=0` forza il suono nativo;
+  - `ES_DATA_DIR` punta alla root asset (la API lo legge).
+- Se init fallisce (script non trovato, synth muto, OpenAL error), il bridge si disabilita e il flusso audio TORCS originale resta intatto.
+
+---
+
+## 7. Build e deploy TORCS
+
+### 7.1 Costruire `libesaudio.a`
+
+```bash
+cd /home/plinio/Documents/projects/engine-sim
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --target es-audio -j"$(nproc)"
+# artefatto atteso: build/libesaudio.a (o build/<dir>/libesaudio.a)
+```
+
+Stage per TORCS (esempio):
+
+```bash
+STAGE=/home/plinio/Documents/projects/torcs-code/torcs/torcs/3rdparty/esaudio
+mkdir -p "$STAGE/include" "$STAGE/lib"
+cp include/es_audio.h "$STAGE/include/"
+cp build/libesaudio.a "$STAGE/lib/"
+# le dipendenze (piranha/scs/csv-io) sono già oggetti dentro libesaudio.a
+# oppure, se es-audio è un insieme di statiche, copiare anche quelle e unire con ar.
+```
+
+### 7.2 Integrare nel modulo `ssggraph`
+
+**Via veloce per il PoC (albero autotools già configurato):**
+
+1. Aggiungere `grESoundBridge.cpp` ai sorgenti di `src/modules/graphic/ssggraph/Makefile` generato (variabile `ssggraph_SOURCES` / oggetti) e i relativi `grESoundBridge.o`.
+2. Aggiungere a `CPPFLAGS`/`INCLUDES`: `-I$STAGE/include` e ai `LIBS`/`LDADD` di `ssggraph.so`:
+   ```
+   -L$STAGE/lib -lesaudio \
+   -lboost_filesystem -lpthread
+   ```
+   (OpenAL è già linkato da ssggraph; verificare con `ldd`/`grep openal` nel Makefile.)
+3. `make` nella directory `ssggraph` (o `make` in `torcs/torcs/`).
+4. Copiare il modulo nel prefix installato:
+   ```bash
+   cp torcs/torcs/src/modules/graphic/ssggraph/ssggraph.so \
+      /home/plinio/Documents/projects/torcs-code/lib/torcs/modules/graphic/ssggraph.so
+   ```
+   (e, se il binario usa anche l'albero `export/`, aggiornare `torcs/torcs/export/modules/graphic/ssggraph.so`; verificare quale `.so` viene caricato con `strace -f -e openat ./bin/torcs 2>&1 | grep ssggraph`).
+
+**Via pulita (prodotto):** modificare `src/modules/graphic/ssggraph/Makefile.am` aggiungendo i sorgenti e una `AM_CONDITION(ENABLE_ES_AUDIO)` con `--enable-es-audio` al `configure.ac`; poi rieseguire `autoreconf -fi && ./configure --enable-es-audio ... && make`. Per il primo PoC la modifica diretta al Makefile generato è più rapida; la versione pulita si fa a M3 accettato.
+
+### 7.3 Eseguire
+
+```bash
+cd /home/plinio/Documents/projects/torcs-code
+./bin/torcs        # oppure il wrapper/lo script usato in precedenza
+```
+
+Verificare nel log TORCS (`GfOut("-- grInitSound")` su stdout) la riga di init del bridge e l'assenza di errori OpenAL.
+
+---
+
+## 8. Milestone, ordine di lavoro e criteri di accettazione
+
+### M0 — Spike RPM-lock e audio headless (senza TORCS) — priorità massima
+- [ ] Piccolo programma C++/C che crea `es_audio_engine` (o usa direttamente `PistonEngineSimulator`), carica la Subaru, fissa RPM a 2000/4000/6000 con dyno hold e throttle 0/0.3/0.8, fa step per 2-3 secondi e scrive `out.wav` via `readAudioOutput`.
+- [ ] Verifiche oggettive:
+  - la frequenza fondamentale del WAV segue l'RPM (analisi spettro / zero-crossing);
+  - il volume/corpo cresce col throttle;
+  - nessun crash e buffer mai vuoto per più di qualche zero;
+  - `m_engine->getRpm()` resta vicino al target (errore < ~5%).
+- **Go/No-Go:** se il dyno hold non aggancia abbastanza l'RPM, alternativa: aggiungere un vincolo cinematico diretto sul crank o una modalità "external RPM" in `PistonEngineSimulator` (più invasiva, da stimare).
+
+### M1 — Libreria `es-audio` + API C
+- [ ] Refactor CMake (core sources riusabili), nuovo target `es-audio` senza delta/SDL/GL.
+- [ ] `es_audio.h` + `es_audio_c.cpp` (create/destroy/update/read).
+- [ ] WAV dumper di esempio `tools/es_audio_wav_test.cpp` (non parte della lib).
+- [ ] Build pulita senza delta; `nm`/link test OK; dipendenze linkate.
+- [ ] Conferma formato output (mono/stereo, 44.1k) e gestione fine buffer.
+- **Accettazione:** `cmake --build build --target es-audio` produce l'archivio; il dumper genera WAV corretti per 3 motori diversi.
+
+### M2 — Bridge TORCS PoC (una sola auto, player)
+- [ ] `grESoundBridge` + hook init/refresh/shutdown.
+- [ ] Sorgente OpenAL streaming funzionante.
+- [ ] Identificazione auto giocatore (camera/human, fallback 0).
+- [ ] Mute del solo engine sample nativo; altri suoni invariati.
+- [ ] Mapping RPM + throttle; dyno hold attivo; trasmissione in folle.
+- [ ] Toggle `TORCS_ES_AUDIO=0` e fallback automatico.
+- **Accettazione:** in gara singola si sente il motore engine-sim dell'auto giocatore con tono che sale/scende coi giri e risposta all'acceleratore; gomme/turbo/crash restano; nessun crackling evidente per 10 minuti; disabilitando il bridge torna l'audio originale.
+
+### M3 — Build, configurazione, asset e packaging locale
+- [ ] Stage `3rdparty/esaudio`; integrazione Makefile ssggraph; rebuild + deploy `.so`.
+- [ ] Chiavi `sound.xml` + env; documentazione nel README TORCS o in un file `ES_AUDIO.md`.
+- [ ] Script `build_es_audio.sh` che automatizza: build es-audio, stage, build ssggraph, copia `.so`.
+- [ ] Verifica del percorso `.so` realmente caricato.
+- **Accettazione:** da checkout pulito (o quasi) si ricostruisce con uno script e una gara di prova funziona.
+
+### M4 — Tuning, latenza, LOD e mappatura motori
+- [ ] Tarare numero/dimensione buffer OpenAL vs dimensione ring synth per minimizzare latenza senza underrun.
+- [ ] Smoothing RPM/throttle per evitare click; clamp e reset in reset/respawn.
+- [ ] Mappatura auto TORCS → `.mr` (tabella per nome auto/categoria, o chiave nel file XML dell'auto sotto sezione `Sound`).
+- [ ] Se più auto: solo la player usa engine-sim; le altre mantengono i sample (LOD). Eventuale engine-sim per auto vicine in seguito (costo CPU: ogni motore è un synth + fisica).
+- [ ] Misura CPU del bridge (il synth engine-sim è leggero: girava a 60 FPS con UI su i3-12100).
+- **Accettazione:** latenza percepibile < ~100 ms, nessun underrun in gara, CPU aggiuntiva accettabile (< ~1 core per la player).
+
+### M5 — Riutilizzo Speed Dreams / RSR e decoupling (futuro, fuori perimetro attuale)
+- [ ] Congelare `es_audio.h` come ABI stabile.
+- [ ] Valutare processo audio separato con IPC (shared memory ring + stato via UDP/Unix socket) per isolare crash e linguaggi di build.
+- [ ] Adattatore per Speed Dreams (struttura audio simile, anch'essa OpenAL in `ssggraph`/modulo sound) e per `cars-sports-racing`.
+- [ ] Editor parametri live (Dear ImGui come overlay del tool engine-sim o del bridge) per filtri/IR/volume/mappatura input, non come rewrite della UI gauge.
+
+---
+
+## 9. Test e validazione
+
+- **Offline (M0/M1):** WAV generati a RPM fissati; analisi frequenza fondamentale vs RPM atteso (`f ≈ rpm/60 * firingOrder/2`); confronto forme d'onda con l'app engine-sim allo stesso motore/throttle.
+- **In TORCS (M2+):**
+  - Gara singola su pista piatta: accelerazione da fermo, rilascio, freno motore, limitatore.
+  - Confronto visivo tra lancetta giri TORCS e altezza del suono.
+  - Verifica che il mute non tocchi skid/turbo/crash/gear-change.
+  - Test reset auto (R), ritorno ai box, cambio camera, menu/pausa (`grMuteForMenu`).
+  - Lunghe sessioni per memory/thread/underrun; `top`/`perf` per CPU.
+- **Regressione:** con `TORCS_ES_AUDIO=0` il comportamento audio deve essere identico a quello originale (stesso `ssggraph.so` con bridge inerte).
+
+---
+
+## 10. Rischi e mitigazioni
+
+| Rischio | Impatto | Mitigazione |
+|---|---|---|
+| Il dyno hold non aggancia abbastanza i giri | Audio scollato dal tachimetro | Spike M0; in alternativa vincolo diretto crank o modalità external-RPM nel simulatore |
+| Latenza/underrun tra synth thread e OpenAL | Crackling/ritardo | Ring ampio (~180 ms) + refill 100 Hz; tarare buffer; non bloccare mai il callback AL; pad di zeri |
+| Thread-safety / contesto OpenAL | Crash audio | Tutte le chiamate AL nel thread principale (init/update/refresh); il synth engine-sim ha il suo thread interno già protetto da mutex |
+| Path asset/script fragili | Bridge che non parte | `ES_DATA_DIR` esplicito; fallback; log chiari; in TORCS puntare alla root engine-sim per il PoC |
+| Complessità build (piranha flex/bison, boost) | Integrazione Makefile dolorosa | `libesaudio.a` precompilata e stage; il bridge TORCS linka solo l'archivio + boost/pthread; flex/bison servono solo in engine-sim |
+| ABI C++ / compilatori | Link error | Stesso GCC del sistema; esporre solo API C al confine TORCS; non passare oggetti C++ attraverso `es_audio.h` |
+| Più auto engine-sim = CPU | Calo frame | v1 solo auto player; LOD; le altre restano sample |
+| Marce/veicolo non accoppiati in v1 | Suono non perfetto in rilascio/cambio | Accettato per il PoC; v2 passa gear/clutch/speed e/o modello di carico |
+| Licenza | Distribuzione | engine-sim MIT + TORCS GPL2+ compatibile; mantenere copyright MIT; verificare licenze submodule prima di distribuire |
+| Audio mono vs stereo / sample rate | Formato buffer errato | Confermare in M1; OpenAL `AL_FORMAT_MONO16`; eventuale duplicazione canale |
+
+---
+
+## 11. Riferimenti rapidi ai file
+
+**engine-sim** (`/home/plinio/Documents/projects/engine-sim`):
+- `src/engine.cpp:139,386` — `setSpeedControl`, `createSimulator`.
+- `src/piston_engine_simulator.cpp:370` — `writeToSynthesizer` (fisica → synth).
+- `src/simulator.cpp:28,159,204` — initialize, readAudioOutput, initializeSynthesizer.
+- `src/synthesizer.cpp:107,141` — audio thread, readAudioOutput.
+- `src/dynamometer.cpp:40-47`, `include/dynamometer.h` — RPM hold.
+- `src/engine_sim_application.cpp` — sequenza app di riferimento: init audio (~169-184), `loadEngine` (~470+), ciclo frame (`process` ~221+, `processEngineInput` ~691+), avvio thread audio (~509).
+- `scripting/src/compiler.cpp` — search path `es/`; `scripting/include/compiler.h`.
+- `assets/main.mr`, `assets/engines/**`, `es/`.
+- `CMakeLists.txt` — target `engine-sim`, `engine-sim-script-interpreter`, submodule.
+
+**TORCS** (`/home/plinio/Documents/projects/torcs-code/torcs/torcs`):
+- `src/modules/graphic/ssggraph/grmain.cpp:326,406,419` — hook sound.
+- `src/modules/graphic/ssggraph/grsound.cpp` — init/refresh/shutdown, throttle 100 Hz.
+- `src/modules/graphic/ssggraph/CarSoundData.{h,cpp}` — stato suoni auto, `calculateEngineSound` (~137 pitch RPM, ~169 accel).
+- `src/modules/graphic/ssggraph/SoundInterface.h`, `OpenalSoundInterface.cpp:31` — backend OpenAL 44.1 kHz.
+- `src/interfaces/car.h` — campi `_enginerpm`, `ctrl.accelCmd`, `_gear`, `_gearRatio`, `_speed_x`.
+- Build: `configure`/`Makefile` in `torcs/torcs/`; output `src/modules/graphic/ssggraph/ssggraph.so`; deploy in `/home/plinio/Documents/projects/torcs-code/lib/torcs/modules/graphic/ssggraph.so`; binario `/home/plinio/Documents/projects/torcs-code/bin/torcs`; config `share/games/torcs/config/sound.xml`.
