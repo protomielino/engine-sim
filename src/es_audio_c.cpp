@@ -192,16 +192,47 @@ es_audio_engine *es_audio_create(const es_audio_config *config) {
         ExhaustSystem *exhaust = handle->engine->getExhaustSystem(i);
         ImpulseResponse *ir = exhaust != nullptr ? exhaust->getImpulseResponse()
                                                  : nullptr;
-        if (ir == nullptr) continue;
 
-        std::vector<int16_t> irSamples = readWavPcm16Mono(ir->getFilename());
-        if (irSamples.empty()) continue;
+        std::vector<int16_t> irSamples;
+        float irVolume = 1.0f;
 
-        handle->sim->synthesizer().initializeImpulseResponse(
-            irSamples.data(),
-            static_cast<unsigned int>(irSamples.size()),
-            static_cast<float>(ir->getVolume()),
-            i);
+        if (ir != nullptr) {
+            irVolume = static_cast<float>(ir->getVolume());
+            const std::string filename = ir->getFilename();
+
+            // The script node normally yields a path relative to the .mr unit
+            // (absolute when the search path is absolute). Try it as-is, then
+            // a few data-dir-relative fallbacks for hosts whose CWD differs.
+            std::vector<std::string> candidates;
+            candidates.push_back(filename);
+            if (dataDir != nullptr && dataDir[0] != '\0') {
+                candidates.push_back(std::string(dataDir) + "/" + filename);
+                const std::string base =
+                    filename.substr(filename.find_last_of("/\\") + 1);
+                candidates.push_back(std::string(dataDir) + "/es/sound-library/" + base);
+            }
+
+            for (const std::string &candidate : candidates) {
+                irSamples = readWavPcm16Mono(candidate);
+                if (!irSamples.empty()) break;
+            }
+        }
+
+        // Always initialise the convolution filter with a valid kernel: an
+        // empty IR would leave null shift/impulse buffers and crash the
+        // synthesizer thread in ConvolutionFilter::f. A single full-scale
+        // impulse is a neutral passthrough-ish fallback.
+        static const int16_t kDefaultIr[1] = {32767};
+        if (irSamples.empty()) {
+            handle->sim->synthesizer().initializeImpulseResponse(
+                kDefaultIr, 1, 1.0f, i);
+        } else {
+            handle->sim->synthesizer().initializeImpulseResponse(
+                irSamples.data(),
+                static_cast<unsigned int>(irSamples.size()),
+                irVolume,
+                i);
+        }
     }
 
     // Start the synthesizer's own rendering thread (same as the app).

@@ -1,8 +1,9 @@
 # Ignore user's workspace
 workspace/
 
-# Build directory
+# Build directories (build-pic/ is the PIC rebuild used by the TORCS bridge)
 build/
+build-pic/
 
 # clangd cache and code completion files
 .cache
@@ -14,5 +15,6 @@ compile_commands.json
 # Delta error log created in the working directory
 error_log.log
 
-# Runtime-generated engine selector wrapper
+# Runtime-generated engine selector / TORCS bridge wrappers
 .engine_selector_main.mr
+.torcs_bridge_main.mr
