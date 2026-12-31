@@ -700,6 +700,23 @@ void EngineSimApplication::processEngineInput() {
     const int mouseWheelDelta = mouseWheel - m_lastMouseWheel;
     m_lastMouseWheel = mouseWheel;
 
+    // Mouse-drive mode toggle. P is not bound to anything else.
+    if (m_engine.ProcessKeyDown(ysKey::Code::P)) {
+        m_mouseDriveEnabled = !m_mouseDriveEnabled;
+        m_infoCluster->setLogMessage(m_mouseDriveEnabled
+            ? "MOUSE DRIVE ON [P]: vertical mouse = throttle, LMB = upshift, RMB = downshift"
+            : "MOUSE DRIVE OFF");
+    }
+
+    // Edge-detect the mouse buttons once per frame. This is independent of
+    // the UI's own button processing, so it never consumes UI transitions.
+    const bool mouseLeftDown = m_engine.IsMouseButtonDown(ysMouse::Button::Left);
+    const bool mouseRightDown = m_engine.IsMouseButtonDown(ysMouse::Button::Right);
+    const bool mouseLeftPressed = mouseLeftDown && !m_prevMouseLeftButton;
+    const bool mouseRightPressed = mouseRightDown && !m_prevMouseRightButton;
+    m_prevMouseLeftButton = mouseLeftDown;
+    m_prevMouseRightButton = mouseRightDown;
+
     bool fineControlInUse = false;
     if (m_engine.IsKeyDown(ysKey::Code::Z)) {
         const double rate = fineControlMode
@@ -812,6 +829,21 @@ void EngineSimApplication::processEngineInput() {
         m_targetSpeedSetting = clamp(m_targetSpeedSetting + mouseWheelDelta * 0.0001);
     }
 
+    if (m_mouseDriveEnabled) {
+        int mouseY = 0;
+        m_engine.GetMousePos(nullptr, &mouseY);
+
+        int screenHeight = m_engine.GetGameWindow()->GetScreenHeight();
+        if (screenHeight <= 0) screenHeight = 1;
+
+        // Mouse Y grows downward. The top of the window is full throttle;
+        // the bottom 15% is a dead zone (throttle closed).
+        const double mouseThrottle = clamp(
+            1.0 - static_cast<double>(mouseY) / (screenHeight * 0.85),
+            0.0, 1.0);
+        m_targetSpeedSetting = mouseThrottle;
+    }
+
     if (prevTargetThrottle != m_targetSpeedSetting) {
         m_infoCluster->setLogMessage("Speed control set to " + std::to_string(m_targetSpeedSetting));
     }
@@ -917,6 +949,28 @@ void EngineSimApplication::processEngineInput() {
         }
         else {
             m_infoCluster->setLogMessage("SHIFTED TO NEUTRAL");
+        }
+    }
+
+    if (m_mouseDriveEnabled) {
+        if (mouseLeftPressed) {
+            m_simulator->getTransmission()->changeGear(
+                m_simulator->getTransmission()->getGear() + 1);
+
+            m_infoCluster->setLogMessage(
+                "UPSHIFTED TO " + std::to_string(m_simulator->getTransmission()->getGear() + 1));
+        }
+        else if (mouseRightPressed) {
+            m_simulator->getTransmission()->changeGear(
+                m_simulator->getTransmission()->getGear() - 1);
+
+            if (m_simulator->getTransmission()->getGear() != -1) {
+                m_infoCluster->setLogMessage(
+                    "DOWNSHIFTED TO " + std::to_string(m_simulator->getTransmission()->getGear() + 1));
+            }
+            else {
+                m_infoCluster->setLogMessage("SHIFTED TO NEUTRAL");
+            }
         }
     }
 

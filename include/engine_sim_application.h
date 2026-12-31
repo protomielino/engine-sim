@@ -103,6 +103,12 @@ class EngineSimApplication {
         double m_targetClutchPressure = 1.0;
         int m_lastMouseWheel = 0;
 
+        // Mouse-drive mode (toggled with P): vertical mouse position sets
+        // the throttle, left/right buttons shift up/down.
+        bool m_mouseDriveEnabled = false;
+        bool m_prevMouseLeftButton = false;
+        bool m_prevMouseRightButton = false;
+
     protected:
         virtual void initialize();
         virtual void process(float dt);
