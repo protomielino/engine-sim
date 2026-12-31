@@ -474,6 +474,14 @@ cmake --build . --target es-audio-wav-test -j"$(nproc)"
 - [ ] Toggle `TORCS_ES_AUDIO=0` e fallback automatico.
 - **Accettazione:** in gara singola si sente il motore engine-sim dell'auto giocatore con tono che sale/scende coi giri e risposta all'acceleratore; gomme/turbo/crash restano; nessun crackling evidente per 10 minuti; disabilitando il bridge torna l'audio originale.
 
+#### Stato M2 — 2026-12-31 (implementato, in attesa di verifica in gara)
+
+- Aggiunto `grESoundBridge.h` (header-only) in `torcs/torcs/src/modules/graphic/ssggraph/`: istanza engine-sim + sorgente OpenAL streaming (8×1024 frame mono 44.1k), ring buffer con fallback silenzio, e **registratore WAV/CSV** attivato da `ES_RECORD_WAV` / `ES_RECORD_CSV`.
+- `grsound.cpp`: include del bridge; init in `grInitSound` (solo backend OpenAL); update a 100 Hz nel loop auto per la sola `RM_DRV_HUMAN` con RPM/accel/marcia/velocità; **mute del sample motore nativo** (`engine.a = 0`) e **del layer turbo** (`turbo.a = 0`) per tutte le auto; shutdown ordinato.
+- Build: gli archivi engine-sim sono stati ricompilati con `-DCMAKE_POSITION_INDEPENDENT_CODE=ON` in `build-pic/`; il `Makefile` di `ssggraph` aggiunge `-I engine-sim/include` e gli archivi PIC in `--start-group` + `boost_filesystem`/`pthread`. `ssggraph.so` linka senza simboli engine-sim irrisolti (`ldd -r` pulito per la parte engine) ed è stato copiato in `torcs-code/lib/torcs/modules/graphic/`.
+- Tool di confronto: `tools/compare_audio.py` (metriche livello, picchi FFT, correlazione spettri; PNG opzionale) e `tools/run_torcs_record.sh` (avvia TORCS con `ES_RECORD_WAV/CSV`).
+- Da fare alla prima gara reale: confermare audio e assenza di crackling, produrre `/tmp/torcs_es_bridge.wav` (+ `.csv`) e confrontarlo con i WAV di riferimento `/tmp/es_*.wav`; ritoccare gain staging e curva throttle.
+
 ### M3 — Build, configurazione, asset e packaging locale
 - [ ] Stage `3rdparty/esaudio`; integrazione Makefile ssggraph; rebuild + deploy `.so`.
 - [ ] Chiavi `sound.xml` + env; documentazione nel README TORCS o in un file `ES_AUDIO.md`.
