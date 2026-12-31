@@ -13,3 +13,6 @@ compile_commands.json
 
 # Delta error log created in the working directory
 error_log.log
+
+# Runtime-generated engine selector wrapper
+.engine_selector_main.mr

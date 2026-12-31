@@ -16,7 +16,10 @@
 
 #include "../scripting/include/compiler.h"
 
+#include <algorithm>
 #include <chrono>
+#include <filesystem>
+#include <fstream>
 #include <stdlib.h>
 #include <sstream>
 
@@ -122,6 +125,8 @@ void EngineSimApplication::initialize(void *instance, ysContextObject::DeviceAPI
             m_assetPath = projectRoot.Append("assets").ToString();
         }
     }
+
+    scanEngineFiles();
 
     m_engine.GetConsole()->SetDefaultFontDirectory(enginePath + "/fonts/");
 
@@ -245,6 +250,14 @@ void EngineSimApplication::process(float frame_dt) {
     }
     else if (m_engine.ProcessKeyDown(ysKey::Code::F3)) {
         m_displayAngle = 0.0f;
+    }
+
+    // Integrated engine selector: F4 previous, F5 next.
+    if (m_engine.ProcessKeyDown(ysKey::Code::F4)) {
+        selectEngine(-1);
+    }
+    if (m_engine.ProcessKeyDown(ysKey::Code::F5)) {
+        selectEngine(1);
     }
 
     m_simulator->setSimulationSpeed(speed);
@@ -635,7 +648,99 @@ const SimulationObject::ViewParameters &
     return m_viewParameters;
 }
 
-void EngineSimApplication::loadScript() {
+void EngineSimApplication::scanEngineFiles() {
+    m_engineFiles.clear();
+
+    std::error_code ec;
+    const std::filesystem::path assetRoot =
+        std::filesystem::absolute(std::filesystem::path(m_assetPath), ec);
+    if (ec) return;
+
+    const std::filesystem::path enginesRoot = assetRoot / "engines";
+    if (!std::filesystem::exists(enginesRoot, ec)) return;
+
+    std::filesystem::recursive_directory_iterator it(enginesRoot, ec);
+    const std::filesystem::recursive_directory_iterator endIt;
+    for (; it != endIt; it.increment(ec)) {
+        if (ec) { ec.clear(); continue; }
+
+        const std::filesystem::directory_entry &entry = *it;
+        if (!entry.is_regular_file()) continue;
+        if (entry.path().extension() != ".mr") continue;
+
+        // Only scripts defining the entry node are directly runnable.
+        std::ifstream file(entry.path());
+        const std::string content(
+            (std::istreambuf_iterator<char>(file)),
+            std::istreambuf_iterator<char>());
+        if (content.find("node main") == std::string::npos) continue;
+
+        std::error_code relEc;
+        const std::string relative =
+            std::filesystem::relative(entry.path(), assetRoot, relEc)
+                .generic_string();
+        if (!relEc) m_engineFiles.push_back(relative);
+    }
+
+    std::sort(m_engineFiles.begin(), m_engineFiles.end());
+
+    // Start the selector on the engine main.mr currently imports.
+    m_engineSelection = 0;
+    std::ifstream mainFile(m_assetPath + "/main.mr");
+    std::string line;
+    while (std::getline(mainFile, line)) {
+        const std::size_t key = line.find("engines/");
+        if (key == std::string::npos) continue;
+        const std::size_t quote = line.find('"', key);
+        if (quote == std::string::npos) break;
+
+        const std::string imported = line.substr(key, quote - key);
+        for (int i = 0; i < static_cast<int>(m_engineFiles.size()); ++i) {
+            if (m_engineFiles[i] == imported) {
+                m_engineSelection = i;
+                return;
+            }
+        }
+        break;
+    }
+}
+
+void EngineSimApplication::selectEngine(int direction) {
+    if (m_engineFiles.empty()) scanEngineFiles();
+
+    const int count = static_cast<int>(m_engineFiles.size());
+    if (count == 0) {
+        if (m_infoCluster != nullptr)
+            m_infoCluster->setLogMessage("No selectable engines found in assets/engines");
+        return;
+    }
+
+    m_engineSelection = ((m_engineSelection + direction) % count + count) % count;
+    const std::string engineRelative = m_engineFiles[m_engineSelection];
+
+    // Generate a wrapper inside assets/ so its relative imports
+    // ("themes/...", "engines/...") resolve exactly like main.mr's.
+    // The tracked main.mr is left untouched.
+    const std::string wrapperPath = m_assetPath + "/.engine_selector_main.mr";
+    {
+        std::ofstream wrapper(wrapperPath, std::ios::trunc);
+        wrapper << "import \"engine_sim.mr\"\n"
+                << "import \"themes/default.mr\"\n"
+                << "import \"" << engineRelative << "\"\n\n"
+                << "use_default_theme()\n"
+                << "main()\n";
+    }
+
+    loadScript(wrapperPath);
+
+    if (m_infoCluster != nullptr) {
+        m_infoCluster->setLogMessage(
+            "Engine " + std::to_string(m_engineSelection + 1) + "/" +
+            std::to_string(count) + " - " + engineRelative);
+    }
+}
+
+void EngineSimApplication::loadScript(const std::string &scriptPath) {
     Engine *engine = nullptr;
     Vehicle *vehicle = nullptr;
     Transmission *transmission = nullptr;
@@ -643,7 +748,9 @@ void EngineSimApplication::loadScript() {
 #ifdef ATG_ENGINE_SIM_PIRANHA_ENABLED
     es_script::Compiler compiler;
     compiler.initialize();
-    const std::string mainScriptPath = m_assetPath + "/main.mr";
+    const std::string mainScriptPath = scriptPath.empty()
+        ? (m_assetPath + "/main.mr")
+        : scriptPath;
     const bool compiled = compiler.compile(mainScriptPath.c_str());
     if (compiled) {
         const es_script::Compiler::Output output = compiler.execute();

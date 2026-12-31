@@ -1,6 +1,9 @@
 #ifndef ATG_ENGINE_SIM_ENGINE_SIM_APPLICATION_H
 #define ATG_ENGINE_SIM_ENGINE_SIM_APPLICATION_H
 
+#include <string>
+#include <vector>
+
 #include "geometry_generator.h"
 #include "simulator.h"
 #include "engine.h"
@@ -89,7 +92,7 @@ class EngineSimApplication {
         ApplicationSettings* getAppSettings() { return &m_applicationSettings; }
 
     protected:
-        void loadScript();
+        void loadScript(const std::string &scriptPath = "");
         void processEngineInput();
         void renderScene();
 
@@ -128,6 +131,14 @@ class EngineSimApplication {
         dbasic::AssetManager m_assetManager;
 
         std::string m_assetPath;
+
+        // Integrated engine selector (F4 = previous, F5 = next). The list
+        // holds engine script paths relative to m_assetPath (e.g.
+        // "engines/atg-video-2/03_2jz.mr").
+        std::vector<std::string> m_engineFiles;
+        int m_engineSelection = 0;
+        void scanEngineFiles();
+        void selectEngine(int direction);
 
         ysRenderTarget *m_mainRenderTarget;
         ysGPUBuffer *m_geometryVertexBuffer;
