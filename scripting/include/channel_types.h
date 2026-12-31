@@ -28,14 +28,16 @@ namespace es_script {
     };
 
     template <typename Type>
-    extern inline const piranha::ChannelType *LookupChannelType() {
-        static_assert(false, "Invalid type lookup");
+    inline const piranha::ChannelType *LookupChannelType() {
+        // Dependent condition: only fails if the primary template is actually
+        // instantiated for a type without a specialization.
+        static_assert(sizeof(Type) == 0, "Invalid type lookup");
         return nullptr;
     }
 
 #define ASSIGN_CHANNEL_TYPE(type, channel) \
     class type; \
-    template <> extern inline const piranha::ChannelType *LookupChannelType<type>() { \
+    template <> inline const piranha::ChannelType *LookupChannelType<type>() { \
         return &ObjectChannel::channel; \
     }
 

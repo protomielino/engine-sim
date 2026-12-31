@@ -10,6 +10,13 @@ project(engine-sim)
 
 set(CMAKE_CXX_STANDARD 17)
 
+# Engine/scripting/dependency headers use the MSVC-only __forceinline keyword.
+# Define it globally for non-MSVC: the scripting target includes those headers
+# without linking the delta target that also exports this definition.
+if(NOT MSVC)
+    add_compile_definitions("__forceinline=inline")
+endif()
+
 option(DTV "Enable video output" OFF)
 option(PIRANHA_ENABLED "Enable scripting input" ON)
 
@@ -196,7 +203,11 @@ if (PIRANHA_ENABLED)
     target_include_directories(engine-sim-script-interpreter
         PUBLIC dependencies/submodules)
 
+    # The script node generate() methods instantiate engine core classes
+    # (VtecValvetrain, Governor, ImpulseResponse, ...), so the interpreter
+    # must link the engine-sim core library (also fixes static-lib link order).
     target_link_libraries(engine-sim-script-interpreter
+        engine-sim
         csv-io
         piranha)
 endif (PIRANHA_ENABLED)
