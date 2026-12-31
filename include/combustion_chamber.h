@@ -13,9 +13,9 @@ class Engine;
 class CombustionChamber : public atg_scs::ForceGenerator {
     public:
         struct Parameters {
-            Piston *Piston;
+            class Piston *Piston;
             CylinderHead *Head;
-            Fuel *Fuel;
+            class Fuel *Fuel;
             Function *MeanPistonSpeedToTurbulence;
 
             double StartingPressure;

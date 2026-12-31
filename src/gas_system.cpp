@@ -6,6 +6,11 @@
 #include <cmath>
 #include <cassert>
 
+const GasSystem::Mix &GasSystem::DefaultMix() {
+    static const Mix defaultMix;
+    return defaultMix;
+}
+
 void GasSystem::setGeometry(double width, double height, double dx, double dy) {
     m_width = width;
     m_height = height;
