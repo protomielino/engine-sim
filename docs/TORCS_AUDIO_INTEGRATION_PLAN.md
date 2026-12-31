@@ -82,6 +82,19 @@ Questa prima fase è **solo TORCS**. L'architettura viene però pensata per rius
   - Autotools ricorsivo (`configure`, `Makefile` già generati in `torcs/torcs/`).
   - `ssggraph` è un modulo condiviso: artefatto `.../ssggraph/ssggraph.so`, con copie in `torcs/torcs/export/modules/graphic/ssggraph.so` e **`/home/plinio/Documents/projects/torcs-code/lib/torcs/modules/graphic/ssggraph.so`** (albero installato usato da `bin/torcs`, datato 29 dic).
   - Binario: `/home/plinio/Documents/projects/torcs-code/bin/torcs`; dati in `share/games/torcs/` (es. `share/games/torcs/config/sound.xml`, `share/games/torcs/data/sound/*.wav`).
+
+### 2.3 Installazione funzionante: comandi e percorsi verificati (2026-12-31)
+
+- `bin/torcs` è uno script bash generato da `torcs.in` con `prefix=/home/plinio/Documents/projects/torcs-code` hardcoded. A ogni avvio:
+  - esporta `LD_LIBRARY_PATH=<prefix>/lib/torcs/lib`;
+  - esegue `<prefix>/lib/torcs/setup_linux.sh ~/.torcs`, che copia i config di default **solo se mancanti** (`if [ ! -e ~/.torcs/config/<file>]`): le modifiche a un `sound.xml` già esistente persistono;
+  - `cd <prefix>/share/games/torcs`;
+  - lancia il binario reale `<prefix>/lib/torcs/torcs-bin -l ~/.torcs -L <prefix>/lib/torcs -D <prefix>/share/games/torcs "$@"`.
+- Debug: `./bin/torcs -d` (gdb con backtrace), `-e` (stampa i comandi gdb), `-l` (`ldd` del binario).
+- I moduli sono caricati da `<prefix>/lib/torcs/modules/`; quello grafico è `<prefix>/lib/torcs/modules/graphic/ssggraph.so` (file reale, ~2.1 MB). L'artefatto di build è `torcs/torcs/src/modules/graphic/ssggraph/ssggraph.so`; `torcs/torcs/export/modules/graphic/ssggraph.so` è un symlink all'artefatto. **Deploy = copiare il `.so` di build su `lib/torcs/modules/graphic/ssggraph.so`.**
+- **Config audio attiva: `~/.torcs/config/sound.xml`** (non il template in `share/games/torcs/config/`): `grInitSound` legge `GetLocalDir() + "config/sound.xml"` e `GetLocalDir()` è `~/.torcs`. Contenuto attuale: sezione `Sound Settings`, chiave `state` = `openal`, `volume` = 100. Le chiavi sono definite in `src/interfaces/graphic.h:42-48`: `GR_SOUND_PARM_CFG = "config/sound.xml"`, `GR_SCT_SOUND = "Sound Settings"`, `GR_ATT_SOUND_STATE = "state"`, valori `openal`/`plib`/`disabled`, `GR_ATT_SOUND_VOLUME = "volume"`. Le chiavi del bridge vanno aggiunte nella stessa sezione del file utente.
+- Il `ssggraph.so` installato ha già `libopenal.so.1` come dipendenza risolta (`ldd`): le chiamate `al*` del bridge non richiedono librerie OpenAL aggiuntive in link.
+- Dati di gioco: `<prefix>/share/games/torcs` (template config in `config/`, sample in `data/sound/`).
   - Loop di sviluppo: ricostruire `ssggraph.so` e copiarlo nel modulo installato `lib/torcs/modules/graphic/`, poi rilanciare `bin/torcs`.
 
 ---
