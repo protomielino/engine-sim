@@ -505,3 +505,35 @@ audio.
 - Analisi auto e costi CPU: `docs/TORCS_CAR_ENGINE_MAPPING.md`.
 - Piano integrazione audio e milestone:
   `docs/TORCS_AUDIO_INTEGRATION_PLAN.md`.
+
+---
+
+## 9. Risultati della prima estrazione dyno (2027-01-01)
+
+Tool implementato: `tools/es_audio_dyno_map.cpp` (target
+`es-audio-dyno-map`) + API `es_audio_get_dyno_torque()` e
+`es_audio_get_filtered_dyno_torque()`. La prima mappa completa è stata
+estratta per il F136 (`/tmp` in fase di lavoro; copia persistente e grafico in
+`docs/dyno-maps/`).
+
+**Esito: la reazione dyno headless non è ancora una curva di potenza
+utilizzabile direttamente.** Con il dyno `m_hold` forzato in
+`es_audio_create` (senza la sequenza di avviamento dell'app interattiva),
+`getFilteredDynoTorque()` restituisce una curva quasi lineare crescente in
+modulo: ~45 N·m a 1000 rpm → ~198 N·m a 10000 rpm, con segno negativo
+(convenzione della reazione). Confrontata punto per punto con la curva XML
+della TRB1 (160→483 N·m con picco a 8000, poi 360 a 10000), dopo inversione
+del segno il rapporto medio è **0.335**, il RMSE assoluto **246 N·m** e il
+RMSE sulle forme normalizzate **0.204**: mancano sia la scala (~3×) sia
+l'andamento a campana con calo oltre il picco. Dettagli, tabella e grafico:
+`docs/dyno-maps/README.md`, `docs/dyno-maps/f136_vs_torcs.png`,
+`docs/dyno-maps/f136_vs_torcs_curve.csv`.
+
+**Decisione per questa sessione**: i `data points` XML della TRB1 restano
+quelli originali (nessuna curva non calibrata iniettata nel gioco). La
+prosecuzione della Strada A richiede una delle tre vie elencate nel README
+dyno-maps: (1) calibrare/derivare la coppia motrice nel core engine-sim
+(lavoro sui gas per ciclo o sulla modalità dyno di avviamento/carico),
+(2) usare curve di coppia reali del motore di riferimento nei `data points`
+tenendo engine-sim come sola sorgente audio, oppure (3) test di guida con
+forma dyno normalizzata e riscalata come esperimento di feeling.

@@ -321,4 +321,16 @@ double es_audio_get_simulated_rpm(es_audio_engine *engine) {
     return engine->sim->filteredEngineSpeed();
 }
 
+double es_audio_get_dyno_torque(es_audio_engine *engine) {
+    if (engine == nullptr || engine->sim == nullptr) return 0.0;
+    // Raw Dynamometer constraint force; sign depends on crank rotation and is
+    // normalised by the offline mapping tool after a calibration check.
+    return engine->sim->m_dyno.getTorque();
+}
+
+double es_audio_get_filtered_dyno_torque(es_audio_engine *engine) {
+    if (engine == nullptr || engine->sim == nullptr) return 0.0;
+    return engine->sim->getFilteredDynoTorque();
+}
+
 }  // extern "C"

@@ -86,6 +86,21 @@ int es_audio_read_s16(es_audio_engine *engine, int16_t *out, int max_frames);
 /* Current engine RPM as simulated by engine-sim (for diagnostics). */
 double es_audio_get_simulated_rpm(es_audio_engine *engine);
 
+/*
+ * Dynamometer reaction torque at the crankshaft, in the engine-sim internal
+ * torque unit (expected N.m after the units:: conversion), with the raw sign
+ * of Dynamometer::getTorque(). In a dyno-hold steady state this is the engine
+ * output torque available at the locked RPM. Intended for offline curve
+ * mapping (tools/es_audio_dyno_map); call after several settled updates.
+ */
+double es_audio_get_dyno_torque(es_audio_engine *engine);
+
+/* Cycle-averaged dyno torque (Simulator 512-sample angular buffer). This is
+ * the same filtered value the interactive app uses for power/clutch logic and
+ * is steadier than the raw instantaneous get_dyno_torque(). Same raw sign
+ * convention; normalise sign/scale in the mapping tool if needed. */
+double es_audio_get_filtered_dyno_torque(es_audio_engine *engine);
+
 #ifdef __cplusplus
 } /* extern "C" */
 #endif

@@ -383,6 +383,10 @@ target_link_libraries(es-audio PUBLIC
 add_executable(es-audio-wav-test tools/es_audio_wav_test.cpp)
 target_link_libraries(es-audio-wav-test PRIVATE es-audio)
 
+# Route A: offline dyno torque curve extraction (RPM grid -> CSV).
+add_executable(es-audio-dyno-map tools/es_audio_dyno_map.cpp)
+target_link_libraries(es-audio-dyno-map PRIVATE es-audio)
+
 # M4 LOD/CPU benchmark: N headless engines in one process, real-time cadence.
 add_executable(es-audio-multi-bench tools/es_audio_multi_bench.cpp)
 target_link_libraries(es-audio-multi-bench PRIVATE es-audio)
