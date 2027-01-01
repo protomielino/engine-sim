@@ -19,3 +19,7 @@ error_log.log
 .engine_selector_main.mr
 .torcs_bridge_main.mr
 .dyno_*.mr
+
+# Python
+__pycache__/
+*.pyc
