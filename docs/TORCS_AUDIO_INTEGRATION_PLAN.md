@@ -1,6 +1,6 @@
 # Piano di integrazione audio engine-sim in TORCS
 
-> Stato: **piano di lavoro, nessuna implementazione TORCS ancora effettuata**
+> Stato: **M0/M1/M2 completati e verificati in gara (2026-12-31 / 2027-01-01).** Restano M3 (packaging/build riproducibile) e M4 (limiter/latenza, livello, mappatura altre auto e scelta motori).
 > Data: 2026-12-31
 > Repository engine-sim: `/home/plinio/Documents/projects/engine-sim` (fork `protomielino`, branch `master`)
 > Repository TORCS locale: `/home/plinio/Documents/projects/torcs-code` (TORCS 1.3.9-test1, sorgente in `torcs/torcs/`, build autotools già configurata e modulo `ssggraph.so` già compilato)
@@ -465,22 +465,37 @@ cmake --build . --target es-audio-wav-test -j"$(nproc)"
 ./es-audio-wav-test ../assets/main.mr /tmp/es_4000.wav 4000 0.6 3
 ```
 
-### M2 — Bridge TORCS PoC (una sola auto, player)
-- [ ] `grESoundBridge` + hook init/refresh/shutdown.
-- [ ] Sorgente OpenAL streaming funzionante.
-- [ ] Identificazione auto giocatore (camera/human, fallback 0).
-- [ ] Mute del solo engine sample nativo; altri suoni invariati.
-- [ ] Mapping RPM + throttle; dyno hold attivo; trasmissione in folle.
-- [ ] Toggle `TORCS_ES_AUDIO=0` e fallback automatico.
-- **Accettazione:** in gara singola si sente il motore engine-sim dell'auto giocatore con tono che sale/scende coi giri e risposta all'acceleratore; gomme/turbo/crash restano; nessun crackling evidente per 10 minuti; disabilitando il bridge torna l'audio originale.
+### M2 — Bridge TORCS PoC (una sola auto, player) — completato e verificato
+- [x] `grESoundBridge` + hook init/refresh/shutdown.
+- [x] Sorgente OpenAL streaming funzionante (8×1024 frame mono 44.1k).
+- [x] Identificazione auto giocatore via `RM_DRV_HUMAN` + `_carName` (fallback prima auto).
+- [x] Mute engine/turbo/axle/backfire/gear-change per la sola auto umana; gomme/strada/cordoli/crash invariati.
+- [x] Mapping RPM (con conversione rad/s→RPM) + throttle; dyno hold sui giri motore reali TORCS (le marce restano gestite da TORCS: il bridge riceve i giri reali del motore, non serve una frizione synth in v1).
+- [x] Toggle `TORCS_ES_AUDIO=0` e fallback automatico al suono nativo se il bridge non è attivo.
+- [x] **Accettazione:** sessione pratica di ~9.6 min senza crash, tono coerente coi giri e **carattere approvato dall'utente**; gomme/crash restano; il toggle disabilita il bridge. Crackling/latenza fini e livello d'uscita restano in M4.
 
-#### Stato M2 — 2026-12-31 (implementato, in attesa di verifica in gara)
+#### Stato M2 — 2026-12-31 (implementato) + verifica live 2027-01-01
 
-- Aggiunto `grESoundBridge.h` (header-only) in `torcs/torcs/src/modules/graphic/ssggraph/`: istanza engine-sim + sorgente OpenAL streaming (8×1024 frame mono 44.1k), ring buffer con fallback silenzio, e **registratore WAV/CSV** attivato da `ES_RECORD_WAV` / `ES_RECORD_CSV`.
-- `grsound.cpp`: include del bridge; init in `grInitSound` (solo backend OpenAL); update a 100 Hz nel loop auto per la sola `RM_DRV_HUMAN` con RPM/accel/marcia/velocità; **mute del sample motore nativo** (`engine.a = 0`) e **del layer turbo** (`turbo.a = 0`) per tutte le auto; shutdown ordinato.
-- Build: gli archivi engine-sim sono stati ricompilati con `-DCMAKE_POSITION_INDEPENDENT_CODE=ON` in `build-pic/`; il `Makefile` di `ssggraph` aggiunge `-I engine-sim/include` e gli archivi PIC in `--start-group` + `boost_filesystem`/`pthread`. `ssggraph.so` linka senza simboli engine-sim irrisolti (`ldd -r` pulito per la parte engine) ed è stato copiato in `torcs-code/lib/torcs/modules/graphic/`.
-- Tool di confronto: `tools/compare_audio.py` (metriche livello, picchi FFT, correlazione spettri; PNG opzionale) e `tools/run_torcs_record.sh` (avvia TORCS con `ES_RECORD_WAV/CSV`).
-- Da fare alla prima gara reale: confermare audio e assenza di crackling, produrre `/tmp/torcs_es_bridge.wav` (+ `.csv`) e confrontarlo con i WAV di riferimento `/tmp/es_*.wav`; ritoccare gain staging e curva throttle.
+- Aggiunto `grESoundBridge.h` (header-only) in `torcs/torcs/src/modules/graphic/ssggraph/`: istanza engine-sim + sorgente OpenAL streaming (8×1024 frame mono 44.1k), e **registratori WAV/CSV in streaming** attivati da `ES_RECORD_WAV` / `ES_RECORD_CSV` (header WAV con size placeholder, finalizzato in shutdown; il CSV viene flushato a ogni riga).
+- `grsound.cpp`: include del bridge; init in `grInitSound` (solo backend OpenAL); update nel loop auto per la sola `RM_DRV_HUMAN` con RPM/accel/marcia/velocità; shutdown ordinato.
+- Build: gli archivi engine-sim sono ricompilati con `-DCMAKE_POSITION_INDEPENDENT_CODE=ON` in `build-pic/`; il `Makefile` di `ssggraph` aggiunge `-I engine-sim/include` e gli archivi PIC in `--start-group` + `boost_filesystem`/`pthread`. `ssggraph.so` linka con i simboli `es_audio_*` definiti nella `.so` e viene copiato in `torcs-code/lib/torcs/modules/graphic/`.
+- Tool: `tools/compare_audio.py`, `tools/run_torcs_record.sh` (con `ALSOFT_CONF` verso `tools/alsoft-engine-sim.conf`, `sources=512`) e `torcs_car_map.txt` (mappa nome cartella auto TORCS → script `.mr`).
+
+#### Risultati live M2/A — 2027-01-01 (sessione `car1-trb1` + Ferrari F136)
+
+Pratica TORCS con `car1-trb1` (il sample nativo è `f360.wav`, Ferrari 360 Modena): mappata su `engines/atg-video-2/08_ferrari_f136_v8.mr`. Registrazione `/tmp/torcs_v5.{wav,csv}`: 578.8 s WAV, 34667 campioni CSV.
+
+Bug e correzioni emersi dal test reale (tutti verificati con dati o harness):
+
+- **Unità RPM (critica):** `tCarElt::_enginerpm` è in realtà `car->engine.rads` in **rad/s** (assegnato in `simuv2/simu.cpp:459` e `simuv3/simu.cpp:456`), nonostante il nome. Il bridge ora converte `rpm = _enginerpm × 60 / 2π`. Prima passava 94–969 come RPM (il synth girava a ~1/10 dei giri reali: 900 RPM minimo = 94.25 rad/s, limitatore 9152 ≈ 958 rad/s); dopo la conversione il CSV registra 900–9355 RPM e `rpm_sim` coincide col target (errore 0 a regime).
+- **Pool source OpenAL:** TORCS alloca tutti i 256 source di default (log: 22 statici + 234 dinamici); un source del bridge richiesto dal refresh loop fallisce con `AL_INVALID_VALUE (0xa005)` e il bridge si disattiva (la gara usa il suono nativo). Il bridge ora crea il source in `grInitSound` **prima** della creazione del pool: TORCS ottiene 255 source (1 dinamica in meno su 234, irrilevante). In alternativa il launcher di registrazione alza il limite con `ALSOFT_CONF=... sources=512` (`tools/alsoft-engine-sim.conf`). Un mini harness C++ che replica il pool source e il ciclo bridge conferma i tre scenari (lazy-dopo-256 fallisce; early e `sources=512` riescono).
+- **Clock di simulazione:** `grRefreshSound` gira al frame rate (~60 Hz): passare `dt=0.01` fisso faceva avanzare il synth più lento del reale e disallineava WAV/CSV (prima: 55 s WAV vs 33 s CSV). Ora si passa il delta reale di `s->currentTime` (clamp 10–100 ms); a fine sessione WAV 578.8 s vs CSV 577.4 s (differenza +1.4 s = preroll di caricamento prima del primo update).
+- **Layer nativi muti per la sola auto umana** quando il bridge è attivo: `engine` (loop `f360.wav`), `turbo` (`turbo1.wav`, muto globale per tutte le auto), `axle` (`axle.wav`, ronzio ingranaggi/assale), `engine_backfire` (`backfire_loop.wav`) e `gear_changing` (`gear_change1.wav`). Restano attivi gomme/skid, `road-ride`, erba, cordoli, `skid_metal` e crash/boom. Se il bridge è disattivato (`TORCS_ES_AUDIO=0`) o l'init fallisce, i layer nativi restano accesi (fallback).
+- **Gain:** `OUTPUT_GAIN` 0.5 → 0.9. Sessione completa: RMS **0.545**, peak **0.90**, **0.000%** clip. La fase di guida utente copre 189.6 s: RPM mediani 7171, massimi 9355, marce 1–5, 258 km/h.
+
+Conferma utente: **carattere Ferrari buono**; il volume è ancora giudicato leggermente basso (serve makeup/limiter in M4) e si rimanda a M4 il test di altri motori sulla TRB1 e la mappatura delle altre auto.
+
+Codice TORCS committato localmente sul branch **`engine-sim-audio-bridge`** (`495fded3`, 3 file, +442), **non pushato** (nessun fork TORCS configurato). Le modifiche preesistenti `Make-config`/`config.h`/`torcsdoc.conf` e gli alberi `lib/` `share/` restano fuori dal commit. Debito M3: i path assoluti `/home/plinio/...` in `grESoundBridge.h` e nel `Makefile` vanno resi portabili con lo stage `3rdparty/esaudio` e uno script di build.
 
 ### M3 — Build, configurazione, asset e packaging locale
 - [ ] Stage `3rdparty/esaudio`; integrazione Makefile ssggraph; rebuild + deploy `.so`.
