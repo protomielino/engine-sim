@@ -130,25 +130,49 @@ Benchmark del 2027-01-01 su i3-12100 (4 core / 8 thread), tool
 real 17.939 s   user 17.392 s   sys 0.041 s   cpu 97%
 ```
 
-→ **~0.97 core per istanza engine-sim** in riproduzione real-time (fisica +
-thread audio del synth + convoluzione IR). È una stima conservativa: caso V8
-WOT con IR completa; non è stato ancora misurato un benchmark multi-istanza
-nel processo TORCS. La sessione TORCS con 1 solo bridge è rimasta a **60 FPS**.
+→ **~0.97 core per istanza engine-sim** nel caso V8 WOT con IR lunga
+(fisica + thread audio del synth + convoluzione). La sessione TORCS con 1
+solo bridge è rimasta a **60 FPS**.
 
-Estrapolazione di massima:
+### Benchmark multi-istanza headless (`tools/es_audio_multi_bench`)
 
-| Auto engine-sim simultanee | Core stimati | Fattibilità su i3-12100 |
-|---:|---:|---|
-| 1 (player) | ~1 | ottima (verificato 60 FPS) |
-| 2–4 (player + vicine) | ~2–4 | limite pratico, con IR corte e motori semplici |
-| 6–8 | ~6–8 | oltre i core fisici, solo con HT e qualità ridotta |
-| 20 (tutte) | ~20 | non fattibile su questa macchina |
+Stessa macchina, script Subaru EJ25 (`assets/main.mr`) a 3500 RPM / throttle
+0.8, passo 100 Hz, 8 s nominali per N istanze in un processo; `getrusage`
+somma anche i thread audio del synth. Tutte le istanze tengono i 3500 RPM
+(`locked=yes`).
 
-Il collo di bottiglia è la **sintesi audio ×N** (il thread del synth lavora
-comunque a 44.1 kHz per ogni motore), non OpenAL: i ~20 source streaming
-entrano nel pool `sources=512`. Ridurre la frequenza di update della fisica
-AI aiuta poco sul costo audio; il risparmio grosso è **non sintetizzare le
-auto lontane**.
+| N motori | wall reale | fattore real-time | CPU totale | CPU per engine-sim-secondo |
+|---:|---:|---:|---:|---:|
+| 1 | 8.10 s | ×1.01 | 5.19 s | 0.649 |
+| 2 | 8.05 s | ×1.01 | 9.97 s | 0.623 |
+| 4 | 15.59 s | ×1.95 | 19.99 s | 0.625 |
+| 8 | 31.62 s | ×3.95 | 40.60 s | 0.634 |
+
+Il costo di sintesi+fisica è **lineare: ~0.63 CPU-secondi per secondo
+simulato per motore** (il V8 Ferrari WOT con IR lunga sale a ~0.97). Però
+oltre N=2 il **loop sequenziale di `es_audio_update` nel thread chiamante**
+non rispetta più la cadenza 100 Hz: nel microbenchmark ogni update costa
+~5 ms/motore (4 motori → ~19.5 ms/tick; 8 → ~39.5 ms). Nel bridge TORCS
+questo update gira nel frame loop di `grRefreshSound` (~60 FPS, budget
+16.7 ms): 1 motore è verificato a 60 FPS; 2–3 vicine sono plausibili nel
+budget; 4+ richiedono di stepare le AI a frequenza ridotta o su un thread
+dedicato (M5), non nel frame loop.
+
+Tabella di fattibilità aggiornata:
+
+| Auto engine-sim simultanee | Costo synth | Impatto frame loop | Fattibilità |
+|---:|---|---|---|
+| 1 (player) | ~0.6–1.0 core | ~5 ms/frame | ottima, verificato 60 FPS |
+| 2–3 (player + vicine) | ~1.3–3 core | ~10–15 ms/frame | limite pratico, con IR corte |
+| 4–8 | ~2.5–8 core | ~20–40 ms/frame | serve update AI fuori dal frame loop |
+| 20 (tutte) | ~13–20 core | sequenziale, non real-time | non fattibile col bridge attuale |
+
+OpenAL non è il limite (i ~20 source streaming entrano col config
+`sources=512`); il limite è la CPU synth ×N e, soprattutto, il tempo di step
+sequenziale nel frame. Ridurre la frequenza di update della fisica AI aiuta
+sul frame time ma poco sul costo audio del synth (lavora comunque a 44.1 kHz
+per ogni motore); il risparmio grosso resta **non sintetizzare le auto
+lontane**.
 
 Strategia consigliata (già nel piano M4/M5):
 

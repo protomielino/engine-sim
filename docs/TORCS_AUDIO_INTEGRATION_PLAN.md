@@ -530,6 +530,10 @@ Nota implementativa: il controllo dei simboli nello script usa un test nativo ba
 - [ ] Misura CPU del bridge (il synth engine-sim è leggero: girava a 60 FPS con UI su i3-12100).
 - **Accettazione:** latenza percepibile < ~100 ms, nessun underrun in gara, CPU aggiuntiva accettabile (< ~1 core per la player).
 
+#### Misura CPU multi-istanza — 2027-01-01
+
+Aggiunto il tool `tools/es_audio_multi_bench.cpp` (target CMake `es-audio-multi-bench`): crea N istanze headless in un processo, step a 100 Hz e drain PCM, e misura CPU totale con `getrusage` (thread audio inclusi) e tenuta dei RPM. Risultati su i3-12100 con Subaru EJ25 a 3500 RPM: costo lineare **~0.63 CPU-secondi per secondo simulato per motore** (N=1/2/4/8 tutti `locked=yes`); il V8 Ferrari WOT con IR lunga sale a ~0.97. Oltre N=2 il loop sequenziale di `es_audio_update` nel thread chiamante non tiene i 100 Hz (~5 ms/motore di step): è il vincolo per il LOD nel frame loop di TORCS, più del numero di core. Dettagli e tabella di fattibilità in `TORCS_CAR_ENGINE_MAPPING.md` §3. Resta da profilare il bridge nel processo TORCS con più auto AI reali.
+
 ### M5 — Riutilizzo Speed Dreams / RSR e decoupling (futuro, fuori perimetro attuale)
 - [ ] Congelare `es_audio.h` come ABI stabile.
 - [ ] Valutare processo audio separato con IPC (shared memory ring + stato via UDP/Unix socket) per isolare crash e linguaggi di build.

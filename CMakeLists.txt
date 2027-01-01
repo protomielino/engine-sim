@@ -382,3 +382,7 @@ target_link_libraries(es-audio PUBLIC
 # Offline spike/verification tool (M0/M1): renders a WAV at fixed RPM/throttle.
 add_executable(es-audio-wav-test tools/es_audio_wav_test.cpp)
 target_link_libraries(es-audio-wav-test PRIVATE es-audio)
+
+# M4 LOD/CPU benchmark: N headless engines in one process, real-time cadence.
+add_executable(es-audio-multi-bench tools/es_audio_multi_bench.cpp)
+target_link_libraries(es-audio-multi-bench PRIVATE es-audio)
