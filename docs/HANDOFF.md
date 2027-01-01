@@ -226,28 +226,29 @@ PipeWire / ALSA Pro (device di sistema)
 
 ## 7. Questioni aperte (ordinate per priorità)
 
-1. **Taratura timbro/livello in accelerazione** (segnalazione utente, diagnosi
-   fatta, correzione non applicata).
-   - Fenomeno oggettivo nel PCM bridge: finestre forti WOT centroide ~717 Hz /
-     hi-lo 0.079 vs rilascio 1779 Hz / 0.211; correlazione RMS↔luminosità
-     −0.44. Nei WAV offline a giri **costanti** il F136 invece si apre
-     (950→1478 Hz da 3000 a 8500 rpm). Vedi piano sez. 13.
-   - Ipotesi principali: (a) rampe RPM violentissime imposte dal dyno lock +
-     carico del banco (transitorio); (b) `dt` di gioco ~0.0167 s a 60 FPS
-     invece di 0.01 s fissi del tool offline (il gate `lastUpdated` è
-     `>=0.01`, quindi a 60 fps passa ~60 volte/s col delta frame);
-     (c) gain staging: il trim 0.9 è applicato **dopo** la quantizzazione
-     int16 (non cambia timbro); l'eventuale saturazione è dentro
-     `readAudioOutput`.
-   - Prossimi esperimenti:
-     1. registrare l'**app engine-sim** con le stesse sgassate in folle e
-        confrontare spettri (isola bridge vs modello);
-     2. A/B forzando `dt=0.01` nel bridge;
-     3. spostare il controllo di livello **prima** della conversione int16
-        (cercare il volume float nel synth) invece del trim a valle;
-     4. se serve, aggiungere un filtro **presence/high-shelf EFX** sulla sola
-        source engine-sim con `presence_gain` nel file mixer;
-     5. promuovere i valori mixer graditi (0.7/0.9) a default codice/esempio.
+1. **Taratura timbro/livello in accelerazione** (segnalazione utente;
+   analisi A/B numeriche completate 2027-01-01, correzione da scegliere
+   all'ascolto — dettaglio in piano sez. 13.1).
+   - **Respinta l'ipotesi `dt`**: replay headless del profilo CSV con `dt`
+     reale vs fisso 0.01 → spettri identici (955 vs 963 Hz).
+   - **Niente di specifico del bridge**: a parità di banda (WOT 8500–9300
+     giri) bridge/replay/offline steady sono equivalenti (1617/1534/1478 Hz).
+   - **Causa principale nel modello**: a giri costanti aprire il gas
+     scurisce (6000 giri: 1817→1408 Hz da thr 0 a 1; zona più scura 3000
+     WOT, 939 Hz) e il **leveler** del synth appiattisce/inverte i livelli
+     (minimo RMS 0.665 > WOT 0.500) — "forte in rilascio, chiuso a gas
+     aperto". Clip int16 trasversale (fino a 3.3% steady WOT), azzerabile
+     col volume float del synth (esiste a monte: `synthesizer.cpp:321`).
+   - **Divergenza app/headless trovata ma in direzione opposta**: l'app
+     applica jitter/noise/hf_gain da script, `es_audio_create` no; per il
+     F136 allinearli scurisce (jitter 0.5→0.15: 1408→790 Hz a 6000 WOT).
+     Da correggere per gli altri motori, non è la causa qui.
+   - **Leva timbrica dominante = jitter** (0.15→2.0: 790→2644 Hz), ma è
+     rumore; `dF_F_mix` inerte. Resta da decidere all'ascolto tra jitter
+     "presence" e shelf EFX pulito; residuo: mascheramento in gara.
+   - File d'ascolto: `/tmp/opencode/replay{,B,C,D}_fixed.wav` (A attuale,
+     B app-faithful, C jitter 1.0+volume 0.7, D jitter 0.5+volume 0.7).
+   - Poi: promuovere i valori mixer graditi (0.7/0.9) a default.
 
 2. **Guida reale delle 40 curve batch**. XML validati (84 file, 0 errori) e
    procedura identica alla TRB1 testata in avvio, ma **solo la TRB1 è stata

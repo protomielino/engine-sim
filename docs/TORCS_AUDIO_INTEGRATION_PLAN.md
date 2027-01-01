@@ -739,3 +739,57 @@ prima dell'int16; (c) aggiungere un filtro **presence/high-shelf EFX** sulla
 sola source engine-sim con guadagno regolabile dal file mixer
 (`presence_gain`), per aprire le alte senza toccare i nativi; (d) rivedere
 l'IR/il mix tracce di engine-sim (exhaust vs intake) se esposto.
+
+### 13.1 Analisi A/B numeriche (2027-01-01) — ipotesi verificate/smentite
+
+Metodo: replay headless del profilo RPM/throttle del CSV bridge (18–38 s, 3
+sgassate in folle) con harness usa-e-getta `/tmp/opencode/replay.cpp` (stesso
+pacing del wav-test: update + drain + sleep per tick); allineamento
+WAV↔CSV per correlazione centroide↔RPM (bridge: offset ~+1,9–2,35 s di
+preroll). Artefatti: `/tmp/opencode/replay{,B,C,D}_fixed.wav`,
+`/tmp/opencode/grid_<rpm>_<thr>.wav`, script `analyze_bridge.py`,
+`joined_compare.py`, `compare_replays.py` (stessa cartella). **Nessuna
+modifica al codice**: gli esperimenti su `es_audio_c.cpp` sono stati
+revertiti; decisione dopo l'ascolto.
+
+1. **Ipotesi `dt` (2) respinta**: replay col `dt` reale del CSV vs `dt=0.01`
+   fisso → finestre forti centroide 955 vs 963 Hz, hi/lo 0.109 vs 0.110,
+   corr(RMS,hi/lo) −0.68/−0.69. Identici: nessun fix `dt` nel bridge.
+2. **Nessun effetto specifico del bridge**: a parità di banda WOT
+   8500–9300 giri (CSV) bridge centroide 1617 Hz hi/lo 0.197 vs replay
+   1534/0.191 vs steady offline 8500 giri 1478/0.189. Il raggruppamento per
+   RMS della diagnosi originale confonde il minimo (RMS 0.66, centroide
+   ~660 Hz: il leveler lo amplifica) con il WOT.
+3. **A giri costanti aprire il gas scurisce** (griglia steady dyno-locked):
+   6000 giri centroide 1817 (thr 0) → 1505 (0.5) → 1408 (1.0); 8500 giri
+   2322 → 1698 → 1470; la zona più scura è 3000 giri WOT (939 Hz). Il
+   leveler (target 30000, gain max 1.9) appiattisce/inverte i livelli:
+   minimo thr 0 RMS 0.665 > WOT a 6000 giri 0.500 — spiega "più forte in
+   rilascio che a gas aperto".
+4. **Clip int16 reale ma trasversale** (steady 6000 WOT 3.3%, replay 2.2%,
+   bridge 1.6% al soffitto 0.9). Il volume float esiste a monte della
+   quantizzazione (`synthesizer.cpp:321`, `leveler * volume` poi clamp):
+   volume 0.7 → clip 0.00%, centroide −7% (732 vs 790 Hz a jitter 0.15).
+   Il trim 0.9 del bridge (dopo quantizzazione) resta ininfluente sul
+   timbro. Candidato: volume synth ~0.7 + recupero loudness via
+   `engine_gain` OpenAL.
+5. **Parametri app assenti in es-audio**: l'app imposta jitter/noise/hf_gain
+   dallo script (`engine_sim_application.cpp:515-519`), `es_audio_create`
+   no (default 0.5/1.0/0.01). Per il F136 differisce solo il jitter
+   (0.15 vs 0.5) e allinearlo **scurisce** (6000 WOT: 1408→790 Hz, hi/lo
+   0.176→0.063): non è la causa della percezione (il bridge è già più
+   brillante dell'app per questo motore), ma resta una divergenza da
+   correggere per gli altri motori (hf_gain 0.001–0.01, jitter 0.04–0.5).
+6. **Leve timbriche misurate** (6000 giri WOT): jitter 0.15/0.5/1.0/2.0 →
+   centroide 790/1408/2104/2644 Hz, hi/lo 0.063/0.176/0.334/0.410 (RMS
+   invariato): leva dominante, ma è rumore da ritardo variabile
+   (±10 campioni), grana e non "presenza". `dF_F_mix` 0.01→0.3: nessun
+   effetto (790→786 Hz). `airNoise` non testato.
+7. **Residuo non testabile in folle**: mascheramento dei layer nativi in
+   gara (ipotesi 4 sopra) e dinamica in marcia sotto carico; serve una
+   registrazione in gara o A/B del `native_gain` da mixer.
+
+Prossimo passo: ascolto A/B/C/D dei replay — A attuale (jitter 0.5,
+volume 1, clip ~2%), B app-faithful (jitter 0.15), C jitter 1.0 +
+volume 0.7 (clip 0%), D jitter 0.5 + volume 0.7 (clip 0%) — e scelta tra
+jitter come "presence" rumorosa e shelf EFX pulito (correzione (c)).
