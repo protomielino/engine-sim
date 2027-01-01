@@ -788,6 +788,21 @@ revertiti; decisione dopo l'ascolto.
 7. **Residuo non testabile in folle**: mascheramento dei layer nativi in
    gara (ipotesi 4 sopra) e dinamica in marcia sotto carico; serve una
    registrazione in gara o A/B del `native_gain` da mixer.
+8. **"Passaggio dati" TORCS→engine-sim e dt fisico 0.002: esclusi**
+   (verifica 2027-01-01). (a) Il bridge non perde informazione: campioni
+   `tCarElt` in `tdble`→`double`, WAV registrato prima di OpenAL; l'harness
+   che riproduce gli stessi valori genera lo stesso timbro (bridge
+   1617 Hz vs replay 1534 Hz nella banda 8500–9300 WOT). (b) Smussare il
+   target RPM prima del dyno (media mobile ±50/±120 ms, harness arg
+   `smoothN`) non cambia gli spettri: 1531→1539 Hz, hi/lo 0.190→0.191
+   (stessa libreria, solo RMS/posizione di finestra variano ~1-3%). (c) Il
+   `SimDeltaTime` 0.002 s della fisica non entra nella catena audio (il
+   bridge vede solo snapshot a ~60–100 Hz) e il modello motore di simuv3 è
+   un integratore lumped (`engine.rads += Tq/I·dt`, `engine.cpp:269`;
+   in folle `engine.cpp:274` senza oscillazioni di combustione), quindi
+   nessun aliasing in `_enginerpm`; all'limitatore l'ondulazione alimentava
+   comunque la banda più brillante (1617 Hz). Eventuali oscillazioni con
+   marcia inserita (feedback assale) restano coperte dal test "guida reale".
 
 Prossimo passo: ascolto A/B/C/D dei replay — A attuale (jitter 0.5,
 volume 1, clip ~2%), B app-faithful (jitter 0.15), C jitter 1.0 +
