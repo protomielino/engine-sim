@@ -262,6 +262,33 @@ void es_audio_destroy(es_audio_engine *engine) {
     delete engine;
 }
 
+void es_audio_startup(es_audio_engine *engine) {
+    if (engine == nullptr || engine->sim == nullptr || engine->engine == nullptr) {
+        return;
+    }
+
+    engine->engine->getIgnitionModule()->m_enabled = true;
+    engine->engine->setSpeedControl(1.0);
+
+    // Free the dyno and use the separate starter motor, mirroring the S-key
+    // sequence in engine_sim_application.cpp.
+    engine->sim->m_dyno.m_enabled = false;
+    engine->sim->m_dyno.m_hold = false;
+    engine->sim->m_starterMotor.m_enabled = true;
+
+    auto run = [&](int ticks) {
+        for (int i = 0; i < ticks; ++i) {
+            engine->sim->startFrame(0.01);
+            while (engine->sim->simulateStep()) {}
+            engine->sim->endFrame();
+        }
+    };
+
+    run(100);  // ~1.0 s cranking
+    engine->sim->m_starterMotor.m_enabled = false;
+    run(250);  // ~2.5 s WOT free-run: engine lights and climbs to its range
+}
+
 void es_audio_update(es_audio_engine *engine,
                      double dt,
                      double rpm,

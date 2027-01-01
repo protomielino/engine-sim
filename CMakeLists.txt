@@ -387,6 +387,10 @@ target_link_libraries(es-audio-wav-test PRIVATE es-audio)
 add_executable(es-audio-dyno-map tools/es_audio_dyno_map.cpp)
 target_link_libraries(es-audio-dyno-map PRIVATE es-audio)
 
+# Dyno/starter diagnostics (direct core access, no audio thread).
+add_executable(es-dyno-probe tools/es_dyno_probe.cpp)
+target_link_libraries(es-dyno-probe PRIVATE es-audio)
+
 # M4 LOD/CPU benchmark: N headless engines in one process, real-time cadence.
 add_executable(es-audio-multi-bench tools/es_audio_multi_bench.cpp)
 target_link_libraries(es-audio-multi-bench PRIVATE es-audio)

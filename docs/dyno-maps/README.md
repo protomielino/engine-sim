@@ -1,77 +1,85 @@
-# Curve di coppia: prima estrazione dyno engine-sim vs TORCS
+# Curve di coppia: engine-sim dyno vs TORCS
 
 Data: 2027-01-01. Vettura TORCS di riferimento: `car1-trb1` (curva XML
-`Engine/data points`, picco **483 N·m @ 8000 rpm**, 360 N·m @ 10000).
+`Engine/data points` originale: picco **483 N·m @ 8000 rpm**, 360 N·m @ 10000).
 Motore audio engine-sim: **Ferrari F136**
 (`assets/engines/atg-video-2/08_ferrari_f136_v8.mr`, wrapper
 `assets/.torcs_bridge_main.mr`).
 
 File:
 
-- `f136_dyno_raw.csv` — output grezzo di `es-audio-dyno-map`
+- `f136_dyno_raw.csv` — output di `es-audio-dyno-map` con avviamento corretto
   (37 celle, 1000–10000 rpm step 250, throttle 1.0; colonne
-  `rpm,torque_filtered_Nm,torque_raw_Nm,power_kW`).
-- `f136_vs_torcs_curve.csv` — confronto punto per punto sui rpm della curva
-  TORCS.
-- `f136_vs_torcs.png` — grafici valori assoluti e forme normalizzate.
+  `rpm,torque_filtered_Nm,torque_raw_Nm,power_kW`). Oltre ~9250 rpm il motore
+  va in limitazione e la lettura dyno diventa negativa (trascinamento).
+- `f136_vs_torcs_curve.csv` — confronto punto per punto tra XML TORCS
+  **originale** (backup) e nuova curva applicata.
+- `f136_vs_torcs.png` — grafici curve assolute e forme normalizzate.
 
-## Risultato del confronto
+## Come si ottiene la misura corretta
 
-La coppia dyno headless esce **negativa** (convenzione di segno della
-reazione del vincolo) e con andamento **quasi lineare crescente** in modulo:
-~45 N·m a 1000 rpm fino a ~198 N·m a 10000 rpm, **senza il picco e il calo**
-tipici di una curva di potenza. Per il confronto è stato invertito il segno
-(`ES_inv = -torque_filtered`).
+La prima estrazione forzava il dyno hold dal primo frame **senza avviare il
+motore**: la reazione letta era una curva di trascinamento quasi lineare
+(~45→198 N·m, segno negativo, rapporto ~0.33 con TORCS). Il motore engine-sim
+ha uno **starter motor** separato (`m_starterMotor`, come il tasto S
+dell'app). La sequenza corretta, ora incapsulata in
+`es_audio_startup()` (API C), è: accensione ON + dyno libero + starter ~1 s,
+poi free-run WOT ~2.5 s (il motore sale da solo fino al redline, verificato:
+544→9243 rpm), quindi si applica il dyno hold al regime desiderato.
 
-| RPM | TORCS N·m | ES dyno inv N·m | Δ N·m | Δ % |
-|----:|----------:|----------------:|------:|----:|
-| 1000 | 160 | 44.9 | −115.1 | −71.9% |
-| 2000 | 190 | 61.1 | −128.9 | −67.8% |
-| 3000 | 280 | 78.1 | −201.9 | −72.1% |
-| 4000 | 350 | 95.4 | −254.6 | −72.7% |
-| 5000 | 405 | 111.8 | −293.2 | −72.4% |
-| 6000 | 443 | 127.6 | −315.4 | −71.2% |
-| 7000 | 465 | 145.1 | −319.9 | −68.8% |
-| 8000 | 483 | 162.6 | −320.4 | −66.3% |
-| 9000 | 415 | 180.1 | −234.9 | −56.6% |
-| 10000 | 360 | 198.3 | −161.7 | −44.9% |
+A motore avviato la coppia dyno filtrata (`Simulator::getFilteredDynoTorque`,
+media su 512 campioni di fase del ciclo) è **positiva e plausibile**:
+~517 N·m medi a 5000 rpm, con raw oscillante 346–671 per le pulsazioni
+cilindro.
+
+## Confronto finale (curva TORCS originale vs curva engine-sim applicata)
+
+La curva engine-sim viene campionata ai rpm della griglia TORCS
+(0,1000,…,10000); il punto 0 (100 N·m di spunto) è preservato dall'XML
+originale; oltre l'ultimo punto dyno valido (~9250) si estrapola con la
+pendenza locale clampando a 50 N·m (mai valori negativi).
+
+| RPM | TORCS orig N·m | ES applicata N·m | Δ N·m | Δ % |
+|----:|---------------:|-----------------:|------:|----:|
+| 0 | 100 | 100 | 0 | 0% |
+| 1000 | 160 | 244.5 | +84.5 | +52.8% |
+| 2000 | 190 | 347.3 | +157.3 | +82.8% |
+| 3000 | 280 | 459.0 | +179.0 | +63.9% |
+| 4000 | 350 | 536.3 | +186.3 | +53.2% |
+| 5000 | 405 | 508.2 | +103.2 | +25.5% |
+| 6000 | 443 | 473.2 | +30.2 | +6.8% |
+| 7000 | 465 | 434.6 | −30.4 | −6.5% |
+| 8000 | 483 | 395.9 | −87.1 | −18.0% |
+| 9000 | 415 | 366.5 | −48.5 | −11.7% |
+| 10000 | 360 | 334.0 | −26.0 | −7.2% |
 
 Metriche:
 
-- rapporto medio `ES_inv / TORCS` = **0.335** (min 0.273, max 0.551);
-- RMSE assoluto = **246 N·m**;
-- RMSE tra le **forme normalizzate** al proprio picco = **0.204**
-  (0 = forme identiche): la forma engine-sim è una retta crescente, quella
-  TORCS ha il picco a 8000 e cala oltre.
+- picco TORCS **483 N·m @ 8000 rpm**; picco engine-sim **536 N·m @ 4000 rpm**;
+- RMSE assoluto = **105.2 N·m**;
+- RMSE sulle forme normalizzate = **0.187**.
 
-## Interpretazione / avvertenza
+Lettura: il F136 engine-sim ha il carattere stradale della **coppia ai medi**
+(picco ~4000) mentre la curva racing TORCS originale sposta il picco in alto
+(~8000). I valori assoluti sono ora dello stesso ordine (244–536 vs
+160–483 N·m), quindi la curva è stata applicata all'XML della TRB1 per avere
+fisica e audio coerenti con lo stesso modello.
 
-`Dynamometer::getTorque()` / `Simulator::getFilteredDynoTorque()` sono la
-coppia di reazione del vincolo banco–manovellismo usata dall'app engine-sim
-per l'indicazione di potenza, ma **nel setup headless con `m_hold` forzato
-subito dopo la creazione** (e senza la sequenza di avviamento/starter
-dell'app interattiva) la grandezza letta sembra dominata dalla coppia di
-trascinamento/attrito e dalla risposta del controllore di velocità, non dalla
-coppia motore netta di combustione. Il rapporto ~1/3 e la mancanza del picco
-indicano che **questa lettura non è una curva di potenza N·m calibrata e non
-va scritta direttamente nei `data points` TORCS**.
+## File modificati in TORCS
 
-La curva XML originale della TRB1 è quindi **lasciata invariata** per ora.
+- Runtime (non versionato, albero `share/` ignorato):
+  `share/games/torcs/cars/car1-trb1/car1-trb1.xml`.
+- Sorgente tracciato:
+  `torcs/torcs/data/cars/models/car1-trb1/car1-trb1.xml`.
+- Backup dell'originale runtime: `/tmp/car1-trb1.runtime.orig.xml`
+  (e `/tmp/car1-trb1.source.orig.xml`).
 
-## Prossime opzioni per la Strada A
+Applicazione/rigenerazione con
+`tools/torcs_apply_torque_curve.py <curve.csv> <xml...>`.
 
-1. **Calibrare la fonte di coppia nel core engine-sim**: verificare la
-   sequenza di avviamento e le modalità dyno dell'app, e/o derivare la coppia
-   motrice dal **lavoro dei gas per ciclo** (pressione cilindri → manovella)
-   invece che dalla reazione del vincolo. È il lavoro più corretto se si vuole
-   che engine-sim generi davvero la curva.
-2. **Curve reali come dati fisici, engine-sim come audio**: per ogni motore
-   di riferimento usare una curva di coppia pubblica/di fabbrica nei
-   `data points` TORCS, mantenendo il `.mr` engine-sim coerente per il suono.
-   È la via più rapida per avere fisica e audio plausibili e allineati al
-   modello reale.
-3. **Test di guida con forma engine-sim normalizzata**: applicare
-   temporaneamente ai `data points` la forma dyno normalizzata e riscalata al
-   picco della curva TORCS (o a quello reale F136), come esperimento di
-   feeling, consapevoli che la forma non è quella di un motore reale oltre
-   il picco di giri.
+## Per le altre auto
+
+Stesso flusso: wrapper `.mr` del motore → `es-audio-dyno-map` (con startup
+integrata) → `torcs_apply_torque_curve.py` sull'XML della vettura. Le auto
+che condividono lo stesso motore engine-sim condividono anche la stessa curva
+(una mappa per `.mr` unico, non una per vettura).

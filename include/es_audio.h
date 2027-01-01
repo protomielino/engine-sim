@@ -54,6 +54,17 @@ es_audio_engine *es_audio_create(const es_audio_config *config);
 void es_audio_destroy(es_audio_engine *engine);
 
 /*
+ * Start the modelled engine like the interactive app: enable ignition, run the
+ * starter motor for ~1 s with the dyno free, then let it free-run at WOT for
+ * ~2.5 s. Required before dyno torque mapping: forcing the dyno hold from the
+ * first frame leaves the crank dragged but the combustion state unsettled,
+ * which makes dyno reaction torque read like motoring/friction. After this
+ * call the normal es_audio_update() dyno-hold path gives fired-engine torque.
+ * Safe to call once after es_audio_create().
+ */
+void es_audio_startup(es_audio_engine *engine);
+
+/*
  * Advance the simulation by dt seconds and apply the current vehicle state.
  *
  *   rpm         engine speed in revolutions/minute (drives the dyno RPM lock)

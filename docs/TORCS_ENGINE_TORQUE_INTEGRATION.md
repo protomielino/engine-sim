@@ -537,3 +537,27 @@ dyno-maps: (1) calibrare/derivare la coppia motrice nel core engine-sim
 (2) usare curve di coppia reali del motore di riferimento nei `data points`
 tenendo engine-sim come sola sorgente audio, oppure (3) test di guida con
 forma dyno normalizzata e riscalata come esperimento di feeling.
+
+### 9.1 Correzione con avviamento starter e curva applicata (stesso giorno)
+
+L'anomalia della prima estrazione (curva di trascinamento ~0.33x e lineare)
+era dovuta all'**avviamento**: il dyno hold veniva forzato dal primo frame
+senza la sequenza starter del motore. È stata aggiunta all'API C
+`es_audio_startup()` (starter ~1 s a dyno libero + free-run WOT ~2.5 s);
+il tool `es-audio-dyno-map` la chiama prima della scansione. Un probe diretto
+(`tools/es_dyno_probe.cpp`, target `es-dyno-probe`) conferma che dopo
+l'avviamento il motore accelera liberamente 544→9243 rpm e che il dyno hold a
+5000 rpm legge **~517 N·m filtrati** (raw 346–671 per le pulsazioni).
+
+La nuova mappa F136 (1000–10000 rpm step 250) ha picco **536 N·m @ 4000**,
+508 @5000, 473 @6000, 435 @7000, 396 @8000, 367 @9000; oltre ~9250 il motore
+va in limitazione e la lettura dyno diventa negativa (trascinamento), quindi
+il punto XML a 10000 viene estrapolato a ~334 N·m positivi.
+
+La curva è stata **applicata** ai `data points` della TRB1 con
+`tools/torcs_apply_torque_curve.py` (preserva il punto 0 = 100 N·m e
+l'indentazione; sostituzione chirurgica della sola sezione). Confronto con
+l'originale racing TORCS (picco 483 @8000): la curva engine-sim è più forte
+ai bassi (+53–83% a 1000–4000), vicina a 6000–7000 (+7/−7%), più debole in
+alto (−18% a 8000, −12% a 9000); RMSE 105 N·m, forme normalizzate RMSE 0.187.
+Tabella, CSV e grafico aggiornati in `docs/dyno-maps/`.

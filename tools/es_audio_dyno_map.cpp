@@ -66,6 +66,12 @@ int main(int argc, char **argv) {
         return 3;
     }
 
+    // Crank + light the engine and let it free-run once: forcing dyno hold
+    // from a cold, un-started state measures motoring losses instead of
+    // fired-engine torque.
+    std::fprintf(stderr, "starting engine (starter + free-run)...\n");
+    es_audio_startup(engine);
+
     std::FILE *csv = std::fopen(outPath, "w");
     if (csv == nullptr) {
         std::perror("fopen out.csv");
