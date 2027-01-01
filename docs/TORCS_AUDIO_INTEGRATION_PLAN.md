@@ -592,3 +592,86 @@ Aggiunto il tool `tools/es_audio_multi_bench.cpp` (target CMake `es-audio-multi-
 - `src/modules/graphic/ssggraph/SoundInterface.h`, `OpenalSoundInterface.cpp:31` — backend OpenAL 44.1 kHz.
 - `src/interfaces/car.h` — campi `_enginerpm`, `ctrl.accelCmd`, `_gear`, `_gearRatio`, `_speed_x`.
 - Build: `configure`/`Makefile` in `torcs/torcs/`; output `src/modules/graphic/ssggraph/ssggraph.so`; deploy in `/home/plinio/Documents/projects/torcs-code/lib/torcs/modules/graphic/ssggraph.so`; binario `/home/plinio/Documents/projects/torcs-code/bin/torcs`; config `share/games/torcs/config/sound.xml`.
+
+---
+
+## 12. Mixer runtime ed editor motori — direzione
+
+Richiesta emersa dopo la verifica M2: il motore engine-sim viene percepito
+ancora un po' basso; invece di alzare il suo gain verso il clipping, si è
+scelto di **abbassare i layer nativi TORCS** e di introdurre un controllo
+audio modificabile a gioco aperto. Questa è anche la base del futuro mixer
+"online" (assegnazione motori ↔ auto, volumi) e, più avanti, di un vero
+editor di caratteri motore.
+
+### 12.1 Cosa esiste già (2027-01-01)
+
+- **Ducking nativo**: quando il bridge è attivo, in `grsound.cpp` ogni
+  `QSoundChar::a` dei layer continui TORCS (motori AI, turbo, axle,
+  backfire, gomme/skid, road, grass, curb, skid metallo, collisioni
+  continue, skid delle 4 ruote) viene moltiplicato per `native_gain` DOPO
+  `CarSoundData::update()` e PRIMA di `OpenalSoundInterface::update()`.
+  La source OpenAL propria del bridge non passa da questi caratteri, quindi
+  non viene duckata. I one-shot `crash*`, `bang`, `bottom_crash` e
+  `gear_change` usano `setVolume(1.0)` hard-coded e restano eventi a volume
+  proprio (scelta: urti e cambiata devono restare presenti).
+- **Guadagni runtime**: `native_gain` (default **0.5**, cioè −6 dB) ed
+  `engine_gain` (default 1.0, gain AL della source engine-sim; il PCM ha già
+  un trim interno 0.9) sono leggibili via `grESoundBridge::nativeGain()`.
+- **File mixer ricaricato a caldo**: il bridge legge
+  `$ES_MIXER_FILE` oppure `/tmp/torcs_es_mixer.cfg` alcune volte al secondo;
+  formato minimale `chiave=valore` con commenti `#`. La modifica del file
+  applica i valori **senza riavviare TORCS** (verificato:
+  `native=0.37 engine=0.83` applicati live). Esempio committato in
+  `tools/torcs_es_mixer.example.cfg`. Le variabili `TORCS_NATIVE_GAIN` /
+  `TORCS_ENGINE_GAIN` fissano i valori di avvio; precedenza: default codice
+  < ambiente < file mixer.
+- Con `TORCS_ES_AUDIO=0` il bridge è inattivo e `grsound` non applica alcun
+  duck: fallback audio TORCS originale completo.
+
+### 12.2 Roadmap a livelli (da progettare prima di implementare in grande)
+
+1. **Mixer gain via file — fatto.** Utile per il tuning di livello senza
+   ricompilare; resta da trovare il valore `native_gain` ottimale a orecchio
+   in una gara reale (il default 0.5 è un punto di partenza, non un valore
+   misurato soggettivamente).
+2. **Assegnazione motori live e gain per-auto.** Estendere il canale di
+   controllo (vedi livello 3) con comandi tipo
+   `engine <carName> <percorso .mr>` e `gain <carName> <v>`. Per la player
+   il bridge ricrea l'istanza `es_audio` al cambio script (distruzione +
+   creazione: hitch di qualche centinaio di ms, accettabile su richiesta
+   esplicita); con il LOD multi-auto (M4) ogni voce avrà gain e motore
+   propri. La mappa persistente resta `torcs_car_map.txt`; il controllo
+   runtime la aggiorna e poi la salva.
+3. **Pannello mixer separato (non dentro TORCS).** Un piccolo processo/pagina
+   web locale o GUI leggera che mostra auto in gara, motore assegnato, RPM e
+   gain, e invia comandi al bridge. Canale consigliato: **socket Unix locale
+   o UDP localhost** con un piccolo protocollo JSON (stato + comandi),
+   riusabile così com'è dagli adapter per Speed Dreams/RSR; il file
+   `key=value` resta come fallback minimale. Evitare di legare il pannello
+   all'UI di TORCS (overlay ImGui nel modulo `ssggraph`): sarebbe più
+   accoppiato e non riusabile.
+4. **Editor motori engine-sim.** I file `.mr` sono già un formato
+   dichiarativo testuale (cilindri, angolo, fasature, scarichi/IR, turbo,
+   ecc.): l'editor può essere una GUI che edita quei parametri con
+   **anteprima audio headless** tramite `es-audio` (stream o WAV via
+   `es-audio-wav-test`), senza avviare il simulatore. Funzioni minime:
+   preset per classe auto (V8 americano, V6 racing, I4 rally turbo, boxer,
+   V12 storico), slider sui parametri che contano per il carattere, A/B
+   istantaneo, salvataggio in `assets/engines/user/*.mr` e aggiornamento
+   della riga corrispondente in `torcs_car_map.txt`. Il selettore F4/F5
+   dell'app e `tools/compare_audio.py` sono le basi esistenti per l'A/B.
+
+### 12.3 Principi organizzativi
+
+- Il **core audio** resta la C API stabile `es_audio_*` (M5): mixer, editor
+  e adapter di gioco parlano solo con quella, non con le classi interne
+  engine-sim.
+- **Controllo e audio separati dal simulatore**: il pannello/editor vivono
+  in engine-sim (o in un modulo comune futuro) e comunicano con
+  l'**adapter** specifico di ciascun gioco (oggi `grESoundBridge` in TORCS,
+  domani l'equivalente in Speed Dreams/RSR).
+- Prima di allargare il pannello a molte auto, completare il **LOD multi-voce**
+  (M4 + `TORCS_CAR_ENGINE_MAPPING.md` §3): il mixer per-auto ha senso solo
+  quando esistono più voci engine-sim; finché il bridge sintetizza la sola
+  player, i due gain globali sono sufficienti.
