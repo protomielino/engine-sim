@@ -1,6 +1,6 @@
 # Piano di integrazione audio engine-sim in TORCS
 
-> Stato: **M0/M1/M2 completati e verificati in gara (2026-12-31 / 2027-01-01).** Restano M3 (packaging/build riproducibile) e M4 (limiter/latenza, livello, mappatura altre auto e scelta motori).
+> Stato: **M0/M1/M2 completati e verificati in gara; M3 build/deploy automatizzato completato (2027-01-01).** Restano il packaging redistribuibile (vendoring `3rdparty` + doc `ES_AUDIO.md`) e M4 (limiter/latenza, livello, mappatura altre auto e scelta motori; vedi `TORCS_CAR_ENGINE_MAPPING.md`).
 > Data: 2026-12-31
 > Repository engine-sim: `/home/plinio/Documents/projects/engine-sim` (fork `protomielino`, branch `master`)
 > Repository TORCS locale: `/home/plinio/Documents/projects/torcs-code` (TORCS 1.3.9-test1, sorgente in `torcs/torcs/`, build autotools già configurata e modulo `ssggraph.so` già compilato)
@@ -497,12 +497,30 @@ Conferma utente: **carattere Ferrari buono**; il volume è ancora giudicato legg
 
 Codice TORCS committato localmente sul branch **`engine-sim-audio-bridge`** (`495fded3`, 3 file, +442), **non pushato** (nessun fork TORCS configurato). Le modifiche preesistenti `Make-config`/`config.h`/`torcsdoc.conf` e gli alberi `lib/` `share/` restano fuori dal commit. Debito M3: i path assoluti `/home/plinio/...` in `grESoundBridge.h` e nel `Makefile` vanno resi portabili con lo stage `3rdparty/esaudio` e uno script di build.
 
-### M3 — Build, configurazione, asset e packaging locale
-- [ ] Stage `3rdparty/esaudio`; integrazione Makefile ssggraph; rebuild + deploy `.so`.
-- [ ] Chiavi `sound.xml` + env; documentazione nel README TORCS o in un file `ES_AUDIO.md`.
-- [ ] Script `build_es_audio.sh` che automatizza: build es-audio, stage, build ssggraph, copia `.so`.
-- [ ] Verifica del percorso `.so` realmente caricato.
-- **Accettazione:** da checkout pulito (o quasi) si ricostruisce con uno script e una gara di prova funziona.
+### M3 — Build, configurazione, asset e packaging locale — build/deploy automatizzati
+
+- [x] Integrazione Makefile ssggraph con archivi PIC e include engine-sim; `ES_AUDIO_ROOT` ora è overridable da riga comando/ambiente (`?=`).
+- [x] Script **`tools/build_torcs_bridge.sh`** che automatizza: configure/build PIC di `es-audio`, verifica dei 5 archivi statici richiesti, build di `ssggraph.so`, deploy in `lib/torcs/modules/graphic/`, verifica dei simboli `es_audio_*` e confronto sha256 built/deploy.
+- [x] Il data-dir di default viene iniettato in compilazione con `-DES_BRIDGE_DEFAULT_DATA_DIR='"$ES_AUDIO_ROOT"'`; l'env `ES_DATA_DIR` resta override runtime (l'header mantiene un fallback hardcoded per build manuali).
+- [x] Verifica del percorso `.so` deployato: sha256 identico tra albero di build e `lib/torcs/modules/graphic/`; il launcher carica quel percorso con `-L lib/torcs`.
+- [ ] Stage redistribuibile `3rdparty/esaudio` dentro l'albero TORCS: per ora il build usa le due checkout sorelle `~/Documents/projects/{engine-sim,torcs-code}`, con path configurabili; il vendoring delle `.a` + header rende il tutto autonomo.
+- [ ] Documentazione `ES_AUDIO.md` lato TORCS e/o chiavi `sound.xml`: il bridge riusa il contesto OpenAL già creato da TORCS (nessuna chiave audio nuova obbligatoria); le env sono `TORCS_ES_AUDIO` (0=disabilita), `ES_DATA_DIR`, `ES_ENGINE_SCRIPT`, `ES_RECORD_WAV`/`ES_RECORD_CSV`, `ALSOFT_CONF`.
+- **Accettazione:** `tools/build_torcs_bridge.sh` ricostruisce e deploya senza passi manuali (verificato 2027-01-01, exit 0, simboli e sha OK); la `.so` prodotta è funzionalmente quella approvata in M2 (la ricostruzione M3 cambia solo path configurabili).
+
+Uso:
+
+```bash
+# default: engine-sim = root del repo che contiene lo script;
+#          TORCS_DIR = /home/plinio/Documents/projects/torcs-code
+tools/build_torcs_bridge.sh
+
+# checkout in posizioni diverse:
+ENGINE_SIM_DIR=/path/to/engine-sim \
+TORCS_DIR=/path/to/torcs-code \
+  tools/build_torcs_bridge.sh
+```
+
+Nota implementativa: il controllo dei simboli nello script usa un test nativo bash sulla stringa di `nm` (non una pipeline `nm | grep -q`): con `pipefail`, `grep -q` che esce alla prima match può far fallire la pipeline per SIGPIPE del produttore.
 
 ### M4 — Tuning, latenza, LOD e mappatura motori
 - [ ] Tarare numero/dimensione buffer OpenAL vs dimensione ring synth per minimizzare latenza senza underrun.
