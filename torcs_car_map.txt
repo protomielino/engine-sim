@@ -1,34 +1,77 @@
 # TORCS car name -> engine-sim engine script mapping
 # ---------------------------------------------------
-# Letto dal bridge TORCS (grESoundBridge.h) all'avvio. Il nome e' la cartella
-# della vettura TORCS, cioè il campo tCarElt->_carName (es. "car1-trb1").
-# Il valore e' il file .mr del motore engine-sim, relativo alla cartella
-# assets/ del repository (quindi inizia con "engines/...").
+# Letto dal bridge TORCS (grESoundBridge.h) all'avvio. La prima e' la chiave
+# tCarElt::_carName (cartella share/games/torcs/cars/<nome>), la seconda e' il
+# file .mr del motore relativo a assets/. Una TERZA colonna opzionale e' la
+# chiave breve della curva dyno (docs/dyno-maps/curves/<chiave>.csv) usata
+# dagli script batch tools/torcs_batch_*.
 #
-# Regole:
-#   - una riga per vettura:   <nome_torcs>   <percorso_motore>
-#   - la chiave "default" e' usata per le vetture non elencate;
-#   - righe vuote e commenti "#" sono ignorati;
-#   - per aggiungere una vettura copia il nome esatto dalla cartella
-#     share/games/torcs/cars/<nome>/ e scegli un motore in assets/engines/.
+# Formato:  <car>  <engine .mr>  [curve_key]
+# Righe vuote e commenti "#" ignorati; la riga "default" e' usata dal bridge
+# per le auto non elencate.
 #
-# Suggerimento: il suono campionato TORCS (sezione <Sound> del .xml della
-# vettura, chiave "engine sample", es. f360.wav) rivela il motore reale a cui
-# il modello si ispira; la categoria e' nel campo "category" dello stesso XML.
+# Le scelte seguono il modello reale/sample TORCS (vedi
+# docs/TORCS_CAR_ENGINE_MAPPING.md). I motori engine-sim senza file `main`
+# completo non sono usati nel batch: si preferiscono i 20 motori gia'
+# funzionanti.
 
-# Vettura del giocatore in questa installazione:
-# car1-trb1 = sports car TRB con sample Ferrari 360 Modena (f360.wav),
-# motore racing V8 ad alti giri (il flag turbo e' solo di gameplay).
-car1-trb1   engines/atg-video-2/08_ferrari_f136_v8.mr
+# ---- Vettura del giocatore in questa installazione ----
+car1-trb1   engines/atg-video-2/08_ferrari_f136_v8.mr   f136
 
-# Default per tutte le altre vetture non mappate: V8 racing Ferrari F136,
-# verificato con il core headless. Cambia in un altro motore se preferisci.
-default     engines/atg-video-2/08_ferrari_f136_v8.mr
+# ---- TRB sports/racing (sample reali) ----
+car1-trb3   engines/atg-video-2/08_ferrari_f136_v8.mr   f136
+car2-trb1   engines/atg-video-2/01_subaru_ej25_eh.mr    ej25
+car3-trb1   engines/atg-video-1/05_honda_vtec.mr         vtec
+car4-trb1   engines/atg-video-2/10_lfa_v10.mr           lfa_v10
+car5-trb1   engines/atg-video-2/08_ferrari_f136_v8.mr   f136
+car6-trb1   engines/atg-video-2/08_ferrari_f136_v8.mr   f136
+car7-trb1   engines/atg-video-2/08_ferrari_f136_v8.mr   f136
+car8-trb1   engines/atg-video-2/08_ferrari_f136_v8.mr   f136
 
-# Esempi di altre scelte gia' presenti nella libreria engine-sim:
-# car1-trb1   engines/atg-video-2/04_60_degree_v6.mr
-# car1-trb1   engines/atg-video-2/07_gm_ls.mr
-# <auto stradale 4 cilindri>  engines/atg-video-1/05_honda_vtec.mr
-# <flat-4 Subaru>             engines/atg-video-2/01_subaru_ej25_eh.mr
-# <V12 Ferrari F1>            engines/atg-video-2/12_ferrari_412_t2.mr
-# <V10 Lexus LFA>             engines/atg-video-2/10_lfa_v10.mr
+# ---- Historic (19) ----
+kc-2000gt       engines/atg-video-2/03_2jz.mr            2jz
+kc-5300gt       engines/atg-video-2/07_gm_ls.mr         ls
+kc-a110         engines/atg-video-1/05_honda_vtec.mr     vtec
+kc-alfatz2      engines/atg-video-1/05_honda_vtec.mr     vtec
+kc-bigh         engines/atg-video-2/03_2jz.mr           2jz
+kc-cobra        engines/atg-video-2/07_gm_ls.mr          ls
+kc-coda         engines/atg-video-2/07_gm_ls.mr          ls
+kc-conrero      engines/atg-video-1/05_honda_vtec.mr     vtec
+kc-corvette-ttop engines/atg-video-2/07_gm_ls.mr        ls
+kc-daytona      engines/atg-video-2/12_ferrari_412_t2.mr v12_412
+kc-db4z         engines/atg-video-2/03_2jz.mr            2jz
+kc-dbs          engines/atg-video-2/03_2jz.mr            2jz
+kc-dino         engines/atg-video-2/04_60_degree_v6.mr   v6_60
+kc-ghibli       engines/atg-video-2/08_ferrari_f136_v8.mr f136
+kc-giulietta    engines/atg-video-1/05_honda_vtec.mr     vtec
+kc-grifo        engines/atg-video-2/07_gm_ls.mr          ls
+kc-gt40         engines/atg-video-2/07_gm_ls.mr          ls
+kc-gto          engines/atg-video-2/12_ferrari_412_t2.mr v12_412
+kc-p4           engines/atg-video-2/12_ferrari_412_t2.mr v12_412
+
+# ---- WRC / GrA (6): unico motore rally turbo disponibile, il boxer EJ25 ----
+pw-206wrc       engines/atg-video-2/01_subaru_ej25_eh.mr ej25
+pw-306wrc       engines/atg-video-2/01_subaru_ej25_eh.mr ej25
+pw-corollawrc   engines/atg-video-2/01_subaru_ej25_eh.mr ej25
+pw-evoviwrc     engines/atg-video-2/01_subaru_ej25_eh.mr ej25
+pw-focuswrc     engines/atg-video-2/01_subaru_ej25_eh.mr ej25
+pw-imprezawrc   engines/atg-video-2/01_subaru_ej25_eh.mr ej25
+
+# ---- Off-road RWD (2): boxer VW -> boxer Subaru ----
+baja-bug        engines/atg-video-2/01_subaru_ej25_eh.mr ej25
+buggy           engines/atg-video-2/01_subaru_ej25_eh.mr ej25
+
+# ---- Track classes ----
+155-DTM         engines/atg-video-2/04_60_degree_v6.mr   v6_60
+p406            engines/atg-video-1/05_honda_vtec.mr     vtec
+acura-nsx-sz    engines/atg-video-2/04_60_degree_v6.mr   v6_60
+
+# ---- Stock car (V8 americano) ----
+car1-stock1     engines/atg-video-2/07_gm_ls.mr          ls
+car1-stock2     engines/atg-video-2/07_gm_ls.mr          ls
+
+# ---- Open-wheel F1 fantasy: V12 F1 engine-sim ----
+car1-ow1        engines/atg-video-2/12_ferrari_412_t2.mr v12_412
+
+# ---- Default per auto non elencate (usato dal bridge audio) ----
+default     engines/atg-video-2/08_ferrari_f136_v8.mr   f136

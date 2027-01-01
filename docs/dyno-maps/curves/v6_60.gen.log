@@ -1,0 +1,40 @@
+starting engine (starter + free-run)...
+mapping ../assets/.dyno_v6_60.mr -> /home/plinio/Documents/projects/engine-sim/docs/dyno-maps/curves/v6_60.csv (37 cells, 1000..10000 step 250, thr 1.00)
+    1000 rpm  filt=   176.02  raw=   173.94   power=   18.4 kW
+    1250 rpm  filt=   180.91  raw=   180.38   power=   23.7 kW
+    1500 rpm  filt=   201.95  raw=   209.33   power=   31.7 kW
+    1750 rpm  filt=   212.84  raw=   212.36   power=   39.0 kW
+    2000 rpm  filt=   221.11  raw=   220.93   power=   46.3 kW
+    2250 rpm  filt=   232.25  raw=   270.05   power=   54.7 kW
+    2500 rpm  filt=   243.55  raw=   236.89   power=   63.8 kW
+    2750 rpm  filt=   249.45  raw=   251.23   power=   71.8 kW
+    3000 rpm  filt=   256.53  raw=   244.52   power=   80.6 kW
+    3250 rpm  filt=   261.13  raw=   263.22   power=   88.9 kW
+    3500 rpm  filt=   262.59  raw=   261.27   power=   96.2 kW
+    3750 rpm  filt=   262.01  raw=   265.65   power=  102.9 kW
+    4000 rpm  filt=   260.80  raw=   254.02   power=  109.2 kW
+    4250 rpm  filt=   268.01  raw=   263.61   power=  119.3 kW
+    4500 rpm  filt=   273.28  raw=   282.18   power=  128.8 kW
+    4750 rpm  filt=   277.50  raw=   287.92   power=  138.0 kW
+    5000 rpm  filt=   273.64  raw=   267.87   power=  143.3 kW
+    5250 rpm  filt=   286.42  raw=   283.16   power=  157.5 kW
+    5500 rpm  filt=   288.19  raw=   291.80   power=  166.0 kW
+    5750 rpm  filt=  -133.25  raw=  -135.12   power=  -80.2 kW
+    6000 rpm  filt=  -139.73  raw=  -139.68   power=  -87.8 kW
+    6250 rpm  filt=  -145.72  raw=  -147.80   power=  -95.4 kW
+    6500 rpm  filt=  -151.92  raw=  -257.28   power= -103.4 kW
+    6750 rpm  filt=  -158.37  raw=  -435.79   power= -111.9 kW
+    7000 rpm  filt=  -164.74  raw=  -137.57   power= -120.8 kW
+    7250 rpm  filt=  -171.01  raw=  -171.74   power= -129.8 kW
+    7500 rpm  filt=  -177.90  raw=  -164.15   power= -139.7 kW
+    7750 rpm  filt=  -183.74  raw=  -189.90   power= -149.1 kW
+    8000 rpm  filt=  -190.97  raw=  -190.08   power= -160.0 kW
+    8250 rpm  filt=  -196.59  raw=  -204.64   power= -169.8 kW
+    8500 rpm  filt=  -203.09  raw=  -192.32   power= -180.8 kW
+    8750 rpm  filt=  -209.42  raw=  -158.43   power= -191.9 kW
+    9000 rpm  filt=  -216.22  raw=  1041.10   power= -203.8 kW
+    9250 rpm  filt=  -222.70  raw=  -164.49   power= -215.7 kW
+    9500 rpm  filt=  -229.34  raw=  -215.09   power= -228.2 kW
+    9750 rpm  filt=  -236.19  raw=  -237.64   power= -241.2 kW
+   10000 rpm  filt=  -241.46  raw=  -242.92   power= -252.9 kW
+wrote /home/plinio/Documents/projects/engine-sim/docs/dyno-maps/curves/v6_60.csv

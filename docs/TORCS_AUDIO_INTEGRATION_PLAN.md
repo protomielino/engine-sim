@@ -675,3 +675,67 @@ editor di caratteri motore.
   (M4 + `TORCS_CAR_ENGINE_MAPPING.md` §3): il mixer per-auto ha senso solo
   quando esistono più voci engine-sim; finché il bridge sintetizza la sola
   player, i due gain globali sono sufficienti.
+
+---
+
+## 13. Diagnosi: suono engine-sim "chiuso/sordo" in accelerazione (2027-01-01)
+
+Segnalazione: in TORCS il F136 sembra più "in sordina" sotto accelerazione e il
+volume percepito in rilascio sembra più alto che a gas aperto; nell'app
+engine-sim lo stesso motore ha "volumi" più aperti.
+
+Analisi spettrale del PCM **prima** di OpenAL (WAV registrato dal bridge
+durante 3 sgassate in folle, 39.8 s, finestre Hann 4096/hop 2048; script
+diagnostico locale `/tmp/opencode/spectral_diag.py`, grafico in
+`build/audio-analysis/spectral_accel_vs_release.png`):
+
+| Finestre | RMS | Centroide | Energia >2.5k / <2.5k |
+|---|---:|---:|---:|
+| forti (WOT/alti giri) | 0.365 | **717 Hz** | **0.079** |
+| deboli (rilascio/minimo) | 0.250 | **1779 Hz** | **0.211** |
+
+Correlazione RMS ↔ luminosità (rapporto alte/basse): **−0.44** (più forte =
+più scuro). Quindi il fenomeno è **già nel segnale letto da engine-sim**, non
+è un filtro della source OpenAL (il bridge non applica filtri EFX e il WAV è
+scritto prima di `alBufferData`).
+
+Confronto con WAV offline F136 a regime costante (stessa catena
+`readAudioOutput`):
+
+| RPM costanti | Centroide | hi/lo |
+|---:|---:|---:|
+| 3000 | 950 Hz | 0.112 |
+| 6000 | 1417 Hz | 0.178 |
+| 8500 | 1478 Hz | 0.189 |
+
+Nei WAV offline il suono **si apre** salendo di giri; nel bridge le finestre
+forti (rampe rapide 900→9000 rpm in ~1–2 s con dyno lock in inseguimento)
+restano molto più scure. Ipotesi, in ordine di verifica:
+
+1. **Transitorio di carico/dyno lock**: il bridge impone i RPM TORCS al dyno
+   engine-sim; le rampe violentissime e il carico del banco possono produrre
+   uno spettro più cupo rispetto a un motore a regime costante. Da confrontare
+   con una registrazione dell'app engine-sim fatta con le **stesse rampe in
+   folle**, non a giri costanti.
+2. **Cadenza di aggiornamento**: il bridge chiama `es_audio_update` col
+   delta di gioco (~0.0167 s a 60 FPS, clampato a 1/30), mentre il
+   riferimento offline usa `dt=0.01` fissi a 100 Hz. Il synth è progettato
+   per sub-step interni, ma va verificato che blocchi audio di dimensione
+   variabile non introducano smoothing/artefatti; prova A/B forzando `dt=0.01`
+   nel bridge.
+3. **Gain staging / saturazione int16**: il segnale WOT è caldo (RMS ~0.37
+   dopo il trim 0.9; picchi che saturano la conversione int16 interna di
+   engine-sim). Il trim 0.9 applicato **dopo** la quantizzazione int16 non
+   cambia il timbro; l'eventuale clipping avviene in `readAudioOutput`.
+   Verificare se esiste un controllo di volume float prima della quantizzazione
+   nel synth e abbassare il master engine-sim a monte, invece del trim a valle.
+4. **Mascheramento**: gomme/strada TORCS (mantenuti per scelta) coprono parte
+   delle alte in accelerazione; il ducking nativo li abbassa già col
+   `native_gain` del mixer runtime.
+
+Correzioni possibili dopo la conferma con un A/B di ascolto: (a) allineare il
+dt del bridge a 0.01 s; (b) spostare il controllo di livello nel synth float
+prima dell'int16; (c) aggiungere un filtro **presence/high-shelf EFX** sulla
+sola source engine-sim con guadagno regolabile dal file mixer
+(`presence_gain`), per aprire le alte senza toccare i nativi; (d) rivedere
+l'IR/il mix tracce di engine-sim (exhaust vs intake) se esposto.

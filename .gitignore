@@ -15,6 +15,7 @@ compile_commands.json
 # Delta error log created in the working directory
 error_log.log
 
-# Runtime-generated engine selector / TORCS bridge wrappers
+# Runtime-generated engine selector / TORCS bridge / dyno batch wrappers
 .engine_selector_main.mr
 .torcs_bridge_main.mr
+.dyno_*.mr

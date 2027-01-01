@@ -1,0 +1,40 @@
+starting engine (starter + free-run)...
+mapping ../assets/.dyno_vtec.mr -> /home/plinio/Documents/projects/engine-sim/docs/dyno-maps/curves/vtec.csv (37 cells, 1000..10000 step 250, thr 1.00)
+    1000 rpm  filt=   123.45  raw=   124.57   power=   12.9 kW
+    1250 rpm  filt=   126.31  raw=   128.24   power=   16.5 kW
+    1500 rpm  filt=   140.66  raw=   141.04   power=   22.1 kW
+    1750 rpm  filt=   154.31  raw=   153.19   power=   28.3 kW
+    2000 rpm  filt=   155.95  raw=   154.53   power=   32.7 kW
+    2250 rpm  filt=   157.67  raw=   158.35   power=   37.2 kW
+    2500 rpm  filt=   158.67  raw=   157.33   power=   41.5 kW
+    2750 rpm  filt=   158.48  raw=   174.82   power=   45.6 kW
+    3000 rpm  filt=   158.07  raw=   156.01   power=   49.7 kW
+    3250 rpm  filt=   158.53  raw=   158.09   power=   54.0 kW
+    3500 rpm  filt=   158.74  raw=   159.28   power=   58.2 kW
+    3750 rpm  filt=   158.77  raw=   158.85   power=   62.3 kW
+    4000 rpm  filt=   157.10  raw=   156.40   power=   65.8 kW
+    4250 rpm  filt=   158.93  raw=   158.69   power=   70.7 kW
+    4500 rpm  filt=   159.09  raw=   158.12   power=   75.0 kW
+    4750 rpm  filt=   159.94  raw=   155.29   power=   79.6 kW
+    5000 rpm  filt=   161.18  raw=   165.27   power=   84.4 kW
+    5250 rpm  filt=   160.19  raw=   168.93   power=   88.1 kW
+    5500 rpm  filt=   159.78  raw=   134.79   power=   92.0 kW
+    5750 rpm  filt=   158.32  raw=   152.18   power=   95.3 kW
+    6000 rpm  filt=   200.17  raw=   201.61   power=  125.8 kW
+    6250 rpm  filt=   195.61  raw=   193.37   power=  128.0 kW
+    6500 rpm  filt=   195.38  raw=   198.08   power=  133.0 kW
+    6750 rpm  filt=   193.21  raw=   192.17   power=  136.6 kW
+    7000 rpm  filt=   190.96  raw=   193.00   power=  140.0 kW
+    7250 rpm  filt=   188.12  raw=   190.43   power=  142.8 kW
+    7500 rpm  filt=   181.25  raw=   176.66   power=  142.4 kW
+    7750 rpm  filt=   179.81  raw=   165.11   power=  145.9 kW
+    8000 rpm  filt=   179.28  raw=   133.44   power=  150.2 kW
+    8250 rpm  filt=   169.55  raw=   146.94   power=  146.5 kW
+    8500 rpm  filt=   164.51  raw=   156.96   power=  146.4 kW
+    8750 rpm  filt=   158.08  raw=   166.40   power=  144.8 kW
+    9000 rpm  filt=   152.78  raw=   140.80   power=  144.0 kW
+    9250 rpm  filt=   145.45  raw=   139.29   power=  140.9 kW
+    9500 rpm  filt=  -111.32  raw=  -105.78   power= -110.7 kW
+    9750 rpm  filt=  -114.86  raw=  -110.44   power= -117.3 kW
+   10000 rpm  filt=  -117.01  raw=  -108.77   power= -122.5 kW
+wrote /home/plinio/Documents/projects/engine-sim/docs/dyno-maps/curves/vtec.csv
