@@ -495,7 +495,7 @@ Bug e correzioni emersi dal test reale (tutti verificati con dati o harness):
 
 Conferma utente: **carattere Ferrari buono**; il volume è ancora giudicato leggermente basso (serve makeup/limiter in M4) e si rimanda a M4 il test di altri motori sulla TRB1 e la mappatura delle altre auto.
 
-Codice TORCS committato localmente sul branch **`engine-sim-audio-bridge`** (`495fded3`, 3 file, +442), **non pushato** (nessun fork TORCS configurato). Le modifiche preesistenti `Make-config`/`config.h`/`torcsdoc.conf` e gli alberi `lib/` `share/` restano fuori dal commit. Debito M3: i path assoluti `/home/plinio/...` in `grESoundBridge.h` e nel `Makefile` vanno resi portabili con lo stage `3rdparty/esaudio` e uno script di build.
+Codice TORCS committato localmente sul branch **`engine-sim-audio-bridge`** (`495fded3` bridge M2 + `0eaf11a8` build M3), **non pushato** (nessun fork TORCS configurato). Le modifiche preesistenti `Make-config`/`config.h`/`torcsdoc.conf` e gli alberi `lib/` `share/` restano fuori dai commit. I path engine-sim sono ora overridable (`ES_AUDIO_ROOT` nel Makefile e `-DES_BRIDGE_DEFAULT_DATA_DIR`; `ES_DATA_DIR` a runtime); resta solo l'eventuale vendoring `3rdparty/esaudio` per un fork redistribuibile. Il toggle **`TORCS_ES_AUDIO=0` è verificato live** (smoke automatico 2027-01-01): il log stampa `bridge disabled`, non vengono creati file di registrazione, TORCS resta col suono nativo e la chiusura via `WM_DELETE` finalizza/termina senza errori.
 
 ### M3 — Build, configurazione, asset e packaging locale — build/deploy automatizzati
 
